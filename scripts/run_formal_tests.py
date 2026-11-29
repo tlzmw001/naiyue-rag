@@ -76,6 +76,7 @@ test_knowledge_agent_loop.py
 test_knowledge_mcp.py
 test_git_sync.py
 test_git_sync_ingestion.py
+test_monitor.py
 test_sqlite_trace.py
 test_knowledge_reader.py
 test_knowledge_reader_wiring.py

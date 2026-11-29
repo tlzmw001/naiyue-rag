@@ -15,14 +15,14 @@ LOGGER = logging.getLogger(__name__)
 
 
 async def investigate(args, *, emit=None):
+    settings = load_application_settings(args.config)
     attachment = ""
     if args.attachment:
         with args.attachment.open("rb") as stream:
-            payload = stream.read(65537)
-        if len(payload) > 65536:
+            payload = stream.read(settings.agent.max_input_bytes + 1)
+        if len(payload) > settings.agent.max_input_bytes:
             raise ValueError("agent_input_limit")
         attachment = payload.decode("utf-8")
-    settings = load_application_settings(args.config)
     async with open_knowledge_agent(settings, args.model, capture_candidates=args.candidate_trace,
                                     model_opener=open_agent_model) as (agent, archive_status):
         result = await agent.investigate(

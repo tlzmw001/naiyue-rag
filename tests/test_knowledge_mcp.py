@@ -1,8 +1,11 @@
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
+from importlib.resources import files
 import json
 import socket
+import sys
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import httpx2
@@ -11,6 +14,7 @@ from mcp.client.streamable_http import streamable_http_client
 import pytest
 from starlette.testclient import TestClient
 import uvicorn
+import yaml
 
 from naiyue_rag.agent.mcp import RESULT_BUDGET, _answer, _wire_size, create_mcp_app
 from naiyue_rag.agent.runtime import InvalidToolResponse
@@ -53,6 +57,10 @@ def test_mcp_rejects_unauthenticated_requests_and_associates_trace():
         message = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         assert client.post("/mcp", json=message).status_code == 401
         assert client.post("/mcp", json=message, headers=headers | {"Host": "external.test"}).status_code == 403
+        for authority in ("localhost", "localhost:8765", "127.0.0.1:8765"):
+            assert client.post("/mcp", json=message, headers=headers | {"Host": authority}).status_code == 200
+        for authority in ("localhost:abc", "localhost:0", "127.0.0.1:65536", "192.0.2.18:8765"):
+            assert client.post("/mcp", json=message, headers=headers | {"Host": authority}).status_code == 403
         assert client.post("/mcp", json=message, headers=headers | {"Origin": "http://other"}).status_code == 403
         assert client.post("/mcp", content=b" " * 65537, headers=headers).status_code == 413
         ok = client.post("/mcp", json=message, headers=headers)
@@ -214,7 +222,8 @@ def test_mcp_disconnect_releases_only_the_affected_request():
     asyncio.run(exercise_mcp_disconnect())
 
 
-def test_mcp_sync_requires_management_credential(tmp_path):
+@pytest.mark.parametrize("bind_host", ["127.0.0.1", "192.0.2.18"])
+def test_mcp_sync_requires_management_credential(tmp_path, bind_host):
     import json
     from naiyue_rag.serving.git_sync import GitSync
 
@@ -225,8 +234,9 @@ def test_mcp_sync_requires_management_credential(tmp_path):
         with GitSync(tmp_path, lambda job: {"outcome": "unchanged"}, lambda: None, identity="test") as sync:
             yield Agent(), "disabled", sync
 
-    app = create_mcp_app(open_host, token=TOKEN, max_request_bytes=65536, sync_token=sync_token)
-    with TestClient(app, base_url="http://127.0.0.1") as client:
+    app = create_mcp_app(open_host, token=TOKEN, max_request_bytes=65536, sync_token=sync_token,
+                         host=bind_host, port=8765)
+    with TestClient(app, base_url=f"http://{bind_host}:8765") as client:
         def call(token, arguments):
             headers = {"Authorization": "Bearer " + token, "Accept": "application/json,text/event-stream"}
             reply = client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 1,
@@ -240,3 +250,86 @@ def test_mcp_sync_requires_management_credential(tmp_path):
         assert call(TOKEN, {"job_id": started["job_id"]})["isError"]
         status = call(sync_token, {"job_id": started["job_id"]})["structuredContent"]
         assert status["disposition"] == "status" and status["job_id"] == started["job_id"]
+
+
+@pytest.mark.parametrize(("host", "port", "authority"), [
+    ("192.168.12.34", 8561, "192.168.12.34:8561"),
+    ("fd12:abcd::5", 8561, "[fd12:abcd::5]:8561"),
+    ("192.168.12.34", 80, "192.168.12.34"),
+])
+def test_configured_mcp_ip_binds_and_serves_only_its_authority(tmp_path, monkeypatch, host, port, authority):
+    from naiyue_rag.agent import mcp
+
+    config = yaml.safe_load(files("naiyue_rag.resources").joinpath("config.yaml").read_text(encoding="utf-8"))
+    config["service"]["access_token"] = "m" * 32
+    assert config["service"]["host"] == "127.0.0.1"
+    config["mcp"] = {"host": host}
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    monkeypatch.setenv(mcp.TOKEN_ENV, TOKEN)
+    monkeypatch.setattr(sys, "argv", ["mcp", "--config", str(path), "--model", "chat", "--port", str(port)])
+    agent = Agent()
+
+    @asynccontextmanager
+    async def open_host(settings, model_id, **options):
+        assert settings.service.host == "127.0.0.1"
+        yield agent, "disabled"
+
+    listen = Mock()
+    monkeypatch.setattr(mcp, "open_knowledge_agent", open_host)
+    monkeypatch.setattr(uvicorn, "run", listen)
+    mcp.main()
+    listen.assert_called_once()
+    assert (listen.call_args.kwargs["host"], listen.call_args.kwargs["port"]) == (host, port)
+    app, = listen.call_args.args
+    headers = {"Authorization": "Bearer " + TOKEN, "Accept": "application/json,text/event-stream"}
+    message = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    with TestClient(app, base_url="http://" + authority) as client:
+        assert client.post("/mcp", json=message).status_code == 401
+        wrong_token = client.post("/mcp", json=message, headers=headers | {"Authorization": "Bearer incorrect"})
+        assert wrong_token.status_code == 401
+        origin = client.post("/mcp", json=message, headers=headers | {"Origin": "http://" + authority})
+        assert origin.status_code == 403
+        duplicate_hosts = [*headers.items(), ("Host", authority), ("Host", authority)]
+        assert client.post("/mcp", json=message, headers=duplicate_hosts).status_code == 403
+        bare_host = f"[{host}]" if ":" in host else host
+        invalid_hosts = ["127.0.0.1", "localhost:8561", "192.168.12.35:8561", f"{bare_host}:{port + 1}"]
+        if port != 80:
+            invalid_hosts.append(bare_host)
+        for other in invalid_hosts:
+            assert client.post("/mcp", json=message, headers=headers | {"Host": other}).status_code == 403
+        if port == 80:
+            with_port = client.post("/mcp", json=message, headers=headers | {"Host": bare_host + ":80"})
+            assert with_port.status_code == 200 and "investigate_knowledge" in with_port.text
+        listed = client.post("/mcp", json=message, headers=headers)
+        assert listed.status_code == 200 and "investigate_knowledge" in listed.text
+        result = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "investigate_knowledge", "arguments": {"question": "查证本次改动"},
+        }}, headers=headers)
+        assert result.status_code == 200 and "fixture-task" in result.text
+        assert agent.inputs["upstream_call_id"]
+
+
+@pytest.mark.parametrize(("bind_ip", "authority", "expected_status"), [
+    ("fd12:abcd::5", "[FD12:ABCD::5]:8561", 200),
+    ("fd12:abcd::5", "[fd12:abcd:0000:0000:0000:0000:0000:0005]:8561", 200),
+    ("::ffff:c000:212", "[::ffff:192.0.2.18]:8561", 200),
+    ("::ffff:192.0.2.18", "[::ffff:c000:212]:8561", 200),
+    ("fd12:abcd::5", "[FD12:ABCD::6]:8561", 403),
+    ("fd12:abcd::5", "[FD12:ABCD::5%25en0]:8561", 403),
+    ("fd12:abcd::5", "[FD12:ABCD::5]:8562", 403),
+])
+def test_mcp_ipv6_authority_requires_same_address_and_port(bind_ip, authority, expected_status):
+    @asynccontextmanager
+    async def open_host():
+        yield Agent(), "disabled"
+
+    app = create_mcp_app(open_host, token=TOKEN, max_request_bytes=65536, host=bind_ip, port=8561)
+    headers = {"Host": authority, "Authorization": "Bearer " + TOKEN, "Accept": "application/json,text/event-stream"}
+    with TestClient(app, base_url=f"http://[{bind_ip}]:8561") as client:
+        reply = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=headers)
+        assert reply.status_code == expected_status
+        if expected_status == 200:
+            assert "investigate_knowledge" in reply.text
+        else:
+            assert reply.json()["code"] == "mcp_origin_denied"

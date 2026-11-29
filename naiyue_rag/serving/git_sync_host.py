@@ -16,9 +16,10 @@ class GitIngestion:
     def __init__(self, settings, manager, registry, ingest):
         self.manager = manager
         self.ingest = ingest
-        self.git = GitSource(settings.git_sync, settings.service.request_timeout_seconds, settings.storage)
+        self.git = GitSource(settings.git_sync, settings.git_sync.git_timeout_seconds, settings.storage)
         source_fields = settings.git_sync.to_dict()
         source_fields.pop("interval_days")
+        source_fields.pop("git_timeout_seconds")
         self.source = digest(source_fields)
         encoding = registry.encoding_settings()
         self.build = digest({
@@ -88,10 +89,15 @@ class GitIngestion:
             manifest = self.git.manifest(job, sha, tracked=baseline is not None)
         if compatible and manifest == previous:
             return publish(None, dict(added=0, updated=0, removed=0, encoded=0))
+        def observe(**updates):
+            if job.stop.is_set():
+                raise SyncError("sync_interrupted")
+            job.update(**updates)
+
         return self.ingest(
             expected_revision=active.revision if active else 0,
             manifest=manifest, previous_manifest=previous, reuse_source=same_base,
-            blob=lambda oid: self.git.blob(job, oid), observe=job.update, publish=publish,
+            blob=lambda oid: self.git.blob(job, oid), observe=observe, publish=publish,
         )
 
 
@@ -104,7 +110,8 @@ async def open_git_sync(settings, manager, registry, ingest):
         run = GitIngestion(settings, manager, registry, ingest)
         days = settings.git_sync.interval_days
         sync = GitSync(manager.catalog.path.parent, run, manager.catalog.read, interval_days=days,
-                       identity=digest([run.source, run.build, days]))
+                       identity=digest([run.source, run.build, days]),
+                       shutdown_timeout_seconds=settings.service.shutdown_timeout_seconds)
         sync.__enter__()
         try:
             sync.start_timer()

@@ -1,5 +1,6 @@
 """One application file, with typed module settings and explicit path ownership."""
 from dataclasses import dataclass,asdict,field
+from ipaddress import ip_address, IPv6Address
 import logging
 import math
 from pathlib import Path
@@ -20,8 +21,29 @@ from .evidence_settings import EvidenceSettings
 from .retrieval_settings import RetrievalSettings
 from .trace_settings import TraceSettings
 from .git_sync_settings import GitSyncSettings
+from .agent_settings import AgentSettings
 
 LOGGER=logging.getLogger(__name__)
+DEFAULT_MCP_HOST = "127.0.0.1"
+
+
+@dataclass(frozen=True)
+class MCPSettings:
+    host: str = DEFAULT_MCP_HOST
+
+    def __post_init__(self):
+        if not isinstance(self.host, str) or "%" in self.host:
+            raise ValueError("mcp_invalid_host")
+        address = ip_address(self.host)
+        effective = address
+        if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
+            effective = address.ipv4_mapped
+        if effective.is_unspecified or effective.is_multicast or str(effective) == "255.255.255.255":
+            raise ValueError("mcp_invalid_host")
+        object.__setattr__(self, "host", str(address))
+
+    def to_dict(self):
+        return asdict(self)
 
 
 def _exact(raw,fields):
@@ -37,6 +59,23 @@ def _positive(value):return type(value) is int and value>0
 
 
 def _seconds(value):return type(value) in (int,float) and math.isfinite(value) and value>0
+
+
+@dataclass(frozen=True)
+class MonitoringSettings:
+    enabled: bool = False
+    sample_interval_seconds: float = 10
+    host: str = DEFAULT_MCP_HOST
+    port: int | None = None
+
+    def __post_init__(self):
+        object.__setattr__(self, "host", MCPSettings(self.host).host)
+        if (type(self.enabled) is not bool or not _seconds(self.sample_interval_seconds)
+                or (self.port is not None and (not _positive(self.port) or self.port > 65535))):
+            raise ValueError("monitor_invalid_settings")
+
+    def to_dict(self):
+        return asdict(self)
 
 
 @dataclass(frozen=True,repr=False)
@@ -117,18 +156,28 @@ class ApplicationSettings:
     retrieval:RetrievalSettings=field(default_factory=RetrievalSettings)
     trace:TraceSettings=field(default_factory=TraceSettings)
     git_sync:GitSyncSettings|None=None
+    mcp:MCPSettings=field(default_factory=MCPSettings)
+    agent:AgentSettings=field(default_factory=AgentSettings)
+    monitoring:MonitoringSettings=field(default_factory=MonitoringSettings)
 
     def to_dict(self):
         result=dict(config_version=1,paths=dict(data_root=self.data_root,knowledge_base_root=self.knowledge_base_root),
             models_file=self.models_file,**{name:getattr(self,name).to_dict() for name in
-            ('service','ingestion','encoding','sparse','storage','chroma','bm25','hybrid','rerank','evidence','retrieval','trace')})
+            ('service','ingestion','encoding','sparse','storage','chroma','bm25','hybrid','rerank','evidence','retrieval','trace','mcp')})
         if self.git_sync is not None:result['git_sync']=self.git_sync.to_dict()
+        if self.agent != AgentSettings():result['agent']=self.agent.to_dict()
+        if self.monitoring != MonitoringSettings():result['monitoring']=self.monitoring.to_dict()
         return result
 
 
 def _assemble(source,raw):
     if type(raw) is not dict:raise ValueError()
     raw=dict(raw)
+    mcp=MCPSettings(**raw.pop('mcp',{}))
+    agent_raw=raw.pop('agent',{})
+    if 'timeout_seconds' in agent_raw and agent_raw['timeout_seconds'] is None:raise ValueError()
+    agent=AgentSettings(**agent_raw)
+    monitoring=MonitoringSettings(**raw.pop('monitoring',{}))
     retrieval=RetrievalSettings.from_dict(raw.pop('retrieval',RetrievalSettings().to_dict()))
     trace=TraceSettings(**raw.pop('trace',{}))
     git_sync=GitSyncSettings.from_dict(raw.pop('git_sync'),source.parent) if 'git_sync' in raw else None
@@ -155,7 +204,7 @@ def _assemble(source,raw):
         SparseEncodingSettings.from_dict(sparse),StorageSettings.from_dict(storage),
         ChromaSettings.from_dict(raw['chroma']),BM25Settings.from_dict(raw['bm25']),
         HybridSettings.from_dict(raw['hybrid']),RerankSelection(backend,model,RerankSettings(enabled=backend!='none',**rerank)),
-        EvidenceSettings.from_dict(raw['evidence']),retrieval,trace,git_sync)
+        EvidenceSettings.from_dict(raw['evidence']),retrieval,trace,git_sync,mcp,agent,monitoring)
 
 
 def load_application_settings(config_path=None):

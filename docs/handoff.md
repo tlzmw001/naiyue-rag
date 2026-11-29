@@ -1,5 +1,11 @@
 # 交接记录
 
+2026-11-29　[Spec0076](specs/0076-service-monitoring-dashboard.md) 已接通只读监控、历史 Trace 回放、在线请求采集和 Agent 预算配置。最终候选 wheel 从源码目录外安装后，Chrome 复核三个页面、375 像素宽、两个匿名会话及 TC-05 历史证据。公司 Linux 的同负载性能验收待跑。
+
+[Spec0072](specs/0072-git-knowledge-sync.md#12-git-同步关停与命令期限补充) 补上有界关停和独立 Git 命令超时。[Spec0078](specs/0078-skip-empty-encoding-fragments.md) 修复整批摄取因空白分片失败的问题。真实语料的六篇文档通过四组参数、两种布局的编码输入校验。开发机此前建索引失败的实验格需补跑。
+
+2026-11-29　[Spec0076](specs/0076-service-monitoring-dashboard.md) 已细化三页布局、Agent 参数、采集与回放合同、分片及截图验收，前端待实现。[Spec0077](specs/0077-mcp-network-binding.md) 已接通独立的 `mcp.host`、原 `--port` 和 SDK Host 校验。全量 2,604 项通过，本地候选 wheel 在 Mac 真实非回环网卡完成官方 MCP 客户端查证。公司开发机的下一步是用候选安装包在内网跨机调用一次已入库问题。
+
 2026-11-28 [Spec0075 · Trace 制题](specs/0075-trace-to-evaluation-dataset.md) 已在本机贯通只读采集、人工或模型草稿、摘要审核、版本与旧题修订以及已有索引试跑。全量分六组 2,575 项通过，后续收尾改动重跑评测、归档和分发相关用例。wheel 与 sdist 审计通过，源码目录外安装验证输出 `trace_to_dataset=true`。三类样本使用本机受控数据校准，公司 Linux 真实 Trace 和真实标注模型待实测。
 
 [Spec0074 离线实现](specs/0074-layered-evaluation-and-paired-agent-runs.md) 已接入七条命令。固定题和配对均核对并复用已发布索引。Wiki 及上下文切换各两道固定题本机通过。上下文 p2 的两项证据在 Dense 前五均可见，融合前十及最终证据均遗漏。五组配对已保存十份答复，盲评待填写。

@@ -78,7 +78,9 @@ nyr models prepare local-reranker
 完整命令覆盖、期限与网络宽限、取消及升级重启说明见[共享检索说明](shared-retrieval.md)。
 批量运行自己的题集用`nyr eval run --questions questions.jsonl --output runs/model-a`，题集/人工报告格式见[评审说明](evaluation.md)。
 
-服务Token与模型Key分离，chat自动使用所选配置的服务Token。首版接口只供本机调用；无跨域、局域网/公网、多用户权限、上传、前端或Agent。HTTP接口见Spec0054。Windows保留文件同步/SQLite事务/完整性审计，但目录元数据不保证与POSIX相同的突然断电持久性；不可把正常恢复测试当断电测试。
+服务 Token 与模型 Key 分离，chat 自动使用所选配置的服务 Token。检索管理 HTTP 仅监听本机回环，接口见 Spec0054。跨机调用知识库 Agent 可使用独立的 MCP 入口，在应用 YAML 中配置 `mcp.host`、启动时指定 `--port`，调用方连接 `/mcp` 并提供 MCP Bearer 凭据。见[开发机 IP 直连与验收](specs/0077-mcp-network-binding.md)。
+
+Windows 保留文件同步、SQLite 事务和完整性审计，目录元数据在突然断电时的持久性与 POSIX 有差异。
 
 ```sh
 python -m pip install -r requirements-dev.txt
@@ -95,3 +97,5 @@ python scripts/validate_candidate.py --wheel dist/naiyue_rag-0.3.0-py3-none-any.
 标签发布、PyPI Trusted Publisher和GitHub环境的配置见[发布文档](publishing.md)。发布验证按源码实际版本选择制品；不会自动修改版本或选择许可证。
 
 本地 Embedding 的 Ollama 接入、Mac 实测结果和 Linux 无 GPU 开发机验收步骤见[本地 Embedding 操作说明](local-embedding.md)。wheel 另提供 `nyr-embedding-audit` 命令；安装 Python 包后，仍须另装 Ollama、下载同版本 GitHub Release 的模型附件并核对 SHA-256。该验证使用独立配置和数据目录，不会自动切换已有知识库的模型或索引。
+
+候选包提供 `nyr monitor --config <部署用 YAML> --port <监控端口>`。页面使用同一配置读取历史 Trace。在线统计可在主 YAML 中设置 `monitoring.enabled: true` 并重启 MCP。部署、访问范围及验收见[监控 Spec](specs/0076-service-monitoring-dashboard.md#8-本机交付和开发机验收)。

@@ -31,7 +31,8 @@ async def open_knowledge_agent(settings, model_id, *, capture_candidates=False, 
         access = LocalKnowledgeAccess(retrieval, capture_candidates=capture_candidates)
         configuration = {name: getattr(settings, name).to_dict() for name in
                          ("ingestion", "encoding", "sparse", "hybrid", "rerank", "evidence", "retrieval")}
-        agent = KnowledgeAgentService(model, access, trace_writer=writer, trace_configuration=configuration)
+        agent = KnowledgeAgentService(model, access, trace_writer=writer, trace_configuration=configuration,
+                                      **settings.agent.parameters())
         stack.push_async_callback(agent.aclose)
         if serve_git_sync:
             sync = await stack.enter_async_context(retrieval.open_git_sync())

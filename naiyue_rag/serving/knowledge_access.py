@@ -6,12 +6,13 @@ from dataclasses import dataclass
 import hashlib
 import json
 import math
+import time
 from pathlib import PurePosixPath
 
 from ..core.errors import QueryJobError, StorageError
 from ..ingestion.markdown_structure import source_span
 from ..storage.document_views import _valid_document_id
-from ..core.candidate_trace import candidate_sink
+from ..core.candidate_trace import candidate_sink, observe_stage, stage_observer
 from .control import RetrievalError, checkpoint
 
 
@@ -187,9 +188,10 @@ class LocalKnowledgeAccess:
     def __init__(self, service, *, capture_candidates=False):
         self._capture_candidates = capture_candidates
         self.service = service
+        self.waiting_for_permit = 0
         self._permits = asyncio.Semaphore(service.settings.retrieval.max_concurrent_queries)
 
-    async def _execute(self, submit, *args, timeout_seconds=None, **kwargs):
+    async def _execute(self, submit, *args, timeout_seconds=None, observe_timing=False, **kwargs):
         seconds = (
             self.service.settings.retrieval.request_timeout_seconds
             if timeout_seconds is None
@@ -199,15 +201,37 @@ class LocalKnowledgeAccess:
             raise RetrievalError("retrieval_invalid_request")
         loop = asyncio.get_running_loop()
         deadline = loop.time() + seconds
+        timing = observe_timing and stage_observer.get() is not None
+        started = time.monotonic() if timing else None
+        waited = None
+        handle = None
         try:
-            async with asyncio.timeout_at(deadline), self._permits:
-                remaining = deadline - loop.time()
-                if remaining <= 0:
-                    raise RetrievalError("retrieval_timeout")
-                handle = submit(*args, timeout_seconds=remaining, **kwargs)
-                return await handle.async_result()
+            async with asyncio.timeout_at(deadline):
+                self.waiting_for_permit += 1
+                try:
+                    await self._permits.acquire()
+                finally:
+                    self.waiting_for_permit -= 1
+                try:
+                    if timing:
+                        waited = time.monotonic() - started
+                    remaining = deadline - loop.time()
+                    if remaining <= 0:
+                        raise RetrievalError("retrieval_timeout")
+                    handle = submit(*args, timeout_seconds=remaining, **kwargs)
+                    return await handle.async_result()
+                finally:
+                    self._permits.release()
         except TimeoutError:
             raise RetrievalError("retrieval_timeout") from None
+        finally:
+            if timing:
+                metrics = {"permit_wait_seconds": waited if waited is not None else time.monotonic() - started}
+                if handle is not None:
+                    status = handle.status()
+                    metrics.update(queue_seconds=status["queue_seconds"], execution_seconds=status["execution_seconds"],
+                                   scheduler_state=status["state"])
+                observe_stage("retrieval_timing", data=metrics)
 
     async def snapshot(
         self,
@@ -233,7 +257,7 @@ class LocalKnowledgeAccess:
         token = candidate_sink.set(trace)
         try:
             result = await self._execute(
-                self.service.submit, query, expected_revision=expected_revision, **options
+                self.service.submit, query, expected_revision=expected_revision, observe_timing=True, **options
             )
         finally:
             candidate_sink.reset(token)

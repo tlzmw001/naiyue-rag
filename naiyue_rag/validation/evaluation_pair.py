@@ -113,7 +113,9 @@ async def wait_archive(path, task_id, seconds):
 
 
 async def paired(settings, corpus_file, corpus, active, task, model_id, catalog, reference, path, meta):
-    seconds = settings.retrieval.request_timeout_seconds
+    budgets = settings.agent.parameters(settings.retrieval.request_timeout_seconds)
+    seconds = budgets["timeout_seconds"]
+    meta.update(agent=budgets, agent_timeout_source="agent" if settings.agent.timeout_seconds is not None else "retrieval")
     prompt = files("naiyue_rag.agent").joinpath("knowledge.md").read_text(encoding="utf-8")
     skill = files("naiyue_rag.agent").joinpath("skills/testing-knowledge/SKILL.md").read_text(encoding="utf-8")
     question = task["query"]
@@ -153,12 +155,12 @@ async def paired(settings, corpus_file, corpus, active, task, model_id, catalog,
         trace_path = path / "trace.sqlite3"
         if settings.trace.enabled:
             writer = await stack.enter_async_context(TraceWriter(trace_path, settings.trace))
-        agent = KnowledgeAgentService(model, access, trace_writer=writer, timeout_seconds=seconds,
+        agent = KnowledgeAgentService(model, access, trace_writer=writer, **budgets,
                                       trace_configuration=meta["configuration"], model_input_observer=observe)
         stack.push_async_callback(agent.aclose)
 
         async def single(material, counts):
-            if len(question.encode()) + len(material.encode()) > 65536:
+            if len(question.encode()) + len(material.encode()) > budgets["max_input_bytes"]:
                 raise EvaluationError("agent_input_limit")
             message = HumanMessage(content=json.dumps(dict(question=question, attachment=material), ensure_ascii=False))
             counts["model_attempts"] += 1
@@ -167,7 +169,7 @@ async def paired(settings, corpus_file, corpus, active, task, model_id, catalog,
             counts.update(model_responses=1, usage=response.usage_metadata)
             if not response.text.strip():
                 raise EvaluationError("agent_empty_answer")
-            if len(response.text.encode()) > 65536:
+            if len(response.text.encode()) > budgets["max_answer_bytes"]:
                 raise EvaluationError("agent_answer_limit")
             validate_answer_protocol(response.text)
             return dict(run_status="completed", answer=response.text, usage=response.usage_metadata,

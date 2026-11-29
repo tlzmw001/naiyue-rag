@@ -3,6 +3,9 @@ paths:
   data_root: ./data
   knowledge_base_root: knowledge
 models_file: models.json
+# To accept direct MCP calls on the LAN, use the IP of the serving interface.
+mcp:
+  host: "127.0.0.1"
 # Optional Git source. Uncomment and set these values on the serving machine.
 # git_sync:
 #   repository_path: ./knowledge-repository
@@ -10,6 +13,21 @@ models_file: models.json
 #   branch: main
 #   source_directory: knowledge
 #   interval_days: 0
+#   git_timeout_seconds: 180
+agent:
+  model_calls: 8
+  tool_calls: 12
+  parallel_tools: 2
+  capacity: 30
+  model_concurrency: 30
+  max_input_bytes: 65536
+  max_answer_bytes: 65536
+  # timeout_seconds: 180
+monitoring:
+  enabled: false
+  sample_interval_seconds: 10
+  host: "127.0.0.1"
+  # port: 8766
 retrieval:
   max_concurrent_queries: 2
   max_queued_queries: 20

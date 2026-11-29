@@ -219,7 +219,7 @@ def test_cancelled_git_host_startup_releases_registration(tmp_path, monkeypatch)
 
     monkeypatch.setattr(host, "GitSync", HeldSync)
     monkeypatch.setattr(host, "GitIngestion", lambda *_: SimpleNamespace(source="test", build="test"))
-    cfg = SimpleNamespace(git_sync=SimpleNamespace(interval_days=0))
+    cfg = SimpleNamespace(git_sync=SimpleNamespace(interval_days=0), service=SimpleNamespace(shutdown_timeout_seconds=10))
     manager = SimpleNamespace(catalog=SimpleNamespace(path=tmp_path / "catalog", read=lambda: None))
 
     async def run():
@@ -245,3 +245,29 @@ def test_cancelled_git_host_startup_releases_registration(tmp_path, monkeypatch)
                 owners[0].close()
 
     asyncio.run(run())
+
+
+def test_close_returns_with_a_busy_worker_and_preserves_its_lease(tmp_path):
+    entered, stopped, release = threading.Event(), threading.Event(), threading.Event()
+
+    def run(job):
+        entered.set()
+        assert job.stop.wait(5)
+        stopped.set()
+        assert release.wait(5)
+        return {"outcome": "unchanged"}
+
+    with GitSync(tmp_path, run, lambda: None, identity="same", shutdown_timeout_seconds=0.05) as first:
+        receipt = first.request_sync()
+        try:
+            assert entered.wait(5)
+            first.close()
+            assert stopped.is_set()
+            with GitSync(tmp_path, run, lambda: None, identity="same") as second:
+                joined = second.request_sync()
+                assert joined["disposition"] == "joined"
+                assert joined["job_id"] == receipt["job_id"]
+                release.set()
+                assert _finished(second, receipt["job_id"])["state"] == "succeeded"
+        finally:
+            release.set()

@@ -2,6 +2,8 @@
 
 承接 [Spec0068 D](0068-knowledge-agent-runtime.md#8-开发顺序与评审验收)。本小片接入查证和取消。Git 同步由后续小片实现。
 
+后续 [Spec0077](0077-mcp-network-binding.md) 在原有回环与 HTTPS 代理方式上增加了指定网卡 IP 的直连方式。
+
 - 入口 `python -m naiyue_rag.agent.mcp --config CONFIG --model MODEL --port PORT`，使用官方 MCP 2.3.0 Streamable HTTP SDK，兼容主测试 Agent 同版本客户端。每个进程的 ASGI 生命周期持有一个 Agent、检索服务和归档写入器。SDK 处理协议和流生命周期。
 - `/mcp` 所有 HTTP 请求检查 `NAIYUE_RAG_MCP_TOKEN` Bearer 凭证。应用监听 127.0.0.1，校验 Host 并拒绝浏览器 Origin。内网由管理员经 HTTPS 反向代理转发并设置回环上游 Host。SDK 应用入口使用已有 HTTP 请求大小预算。MCP token 与原有本机管理接口凭证独立。
 - `investigate_knowledge` 接收问题、可选文本附件、预期 revision、请求期限和客户端生成的 UUIDv4 请求 ID。返回任务 ID、请求 ID、答复、版本、来源及归档状态。MCP 业务错误只回传已知的稳定错误码。返回正文以 Agent 自身字节上限管理，来源根据估算的响应上限按原顺序裁切，并返回数量与裁切标记。

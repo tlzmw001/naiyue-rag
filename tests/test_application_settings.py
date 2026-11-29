@@ -83,7 +83,7 @@ def test_invalid_values_are_rejected_without_payloads(tmp_path,caplog,group,key,
 def test_exact_schema_and_encoding_limits(tmp_path,fault):
     raw=configuration()
     if fault=='missing':del raw['hybrid']
-    elif fault=='extra':raw['agent']={}
+    elif fault=='extra':raw['unknown_section']={}
     elif fault=='group-extra':raw['paths']['other']='unexpected'
     elif fault=='encoding-extra':raw['encoding']['base_url']='https://synthetic.invalid'
     elif fault=='runtime-type':raw['encoding']['runtime']['max_inputs']=True
@@ -154,5 +154,44 @@ def test_git_sync_rejects_invalid_interval(tmp_path, invalid):
     raw = configuration()
     raw["git_sync"] = dict(repository_path="./repo", remote="origin", branch="main",
                            source_directory="docs", interval_days=invalid)
+    with pytest.raises(SettingsError, match="invalid_application_settings"):
+        load(write(tmp_path / "config.yaml", raw))
+
+
+def test_mcp_bind_settings_round_trip_and_preserve_management_identity(tmp_path):
+    import hashlib
+    import json
+    from types import SimpleNamespace
+    from naiyue_rag.service_protocol import configuration_identity
+
+    raw = configuration()
+    path = tmp_path / "config.yaml"
+    old = load(write(path, raw))
+    assert old.mcp.host == "127.0.0.1"
+    registry = SimpleNamespace(identity="test-registry")
+    legacy = old.to_dict()
+    legacy.pop("mcp")
+    wire = json.dumps({"settings": legacy, "models_identity": registry.identity,
+                       "execution_contract": "shared-retrieval-v1"}, sort_keys=True,
+                      ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    old_identity = hashlib.sha256(wire.encode("utf-8")).hexdigest()
+    assert configuration_identity(old, registry) == old_identity
+    raw["mcp"] = {"host": "2001:0db8:0000::18"}
+    settings = load(write(path, raw))
+    assert settings.mcp.host == "2001:db8::18"
+    assert settings.service.host == "127.0.0.1"
+    assert load(write(path, settings.to_dict())).mcp == settings.mcp
+    assert configuration_identity(settings, registry) == old_identity
+
+
+@pytest.mark.parametrize("section", [
+    {"host": ""}, {"host": 2}, {"host": "0.0.0.0"}, {"host": "::"}, {"host": "ff02::1"},
+    {"host": "224.0.0.2"}, {"host": "255.255.255.255"}, {"host": "::ffff:0.0.0.0"},
+    {"host": "localhost"}, {"host": "192.0.2.18:8765"}, {"host": "[2001:db8::18]"},
+    {"host": "fe80::1%en0"}, {"host": "192.0.2.18", "port": 8765}, None,
+])
+def test_invalid_mcp_bind_settings(tmp_path, section):
+    raw = configuration()
+    raw["mcp"] = section
     with pytest.raises(SettingsError, match="invalid_application_settings"):
         load(write(tmp_path / "config.yaml", raw))

@@ -3,6 +3,7 @@ recursive-include naiyue_rag *.py
 include naiyue_rag/agent/knowledge.md naiyue_rag/agent/skills/testing-knowledge/SKILL.md
 include naiyue_rag/resources/config.yaml naiyue_rag/resources/models.json
 exclude naiyue_rag/a2_snapshot.py naiyue_rag/bootstrap.py naiyue_rag/chroma_store.py naiyue_rag/retrieval.py naiyue_rag/tracing.py
+include naiyue_rag/monitor/assets/index.html naiyue_rag/monitor/assets/monitor.css naiyue_rag/monitor/assets/monitor.js
 prune tests
 prune experiments
 prune research

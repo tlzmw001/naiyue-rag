@@ -12,6 +12,7 @@ import zipfile
 HISTORICAL={'a2_snapshot.py','bootstrap.py','chroma_store.py','retrieval.py','tracing.py'}
 RESOURCES={'naiyue_rag/resources/config.yaml','naiyue_rag/resources/models.json'}
 AGENT_RESOURCES={'naiyue_rag/agent/knowledge.md','naiyue_rag/agent/skills/testing-knowledge/SKILL.md'}
+MONITOR_RESOURCES={'naiyue_rag/monitor/assets/'+name for name in ('index.html','monitor.css','monitor.js')}
 MCP_MODULES={'naiyue_rag/agent/host.py','naiyue_rag/agent/mcp.py'}
 GIT_SYNC_MODULES={'naiyue_rag/core/git_sync_settings.py','naiyue_rag/ingestion/git_source.py',
                   'naiyue_rag/serving/git_sync.py','naiyue_rag/serving/git_sync_host.py',
@@ -44,7 +45,7 @@ def audit(path,expected_version=None):
                 assert '..' not in p.parts and not p.is_absolute() and '\\' not in name and ':' not in name
                 assert name.startswith('naiyue_rag/') or '.dist-info/' in name
                 if name.startswith('naiyue_rag/'):
-                    assert name.endswith('.py') or name in RESOURCES or name in AGENT_RESOURCES,name
+                    assert name.endswith('.py') or name in RESOURCES or name in AGENT_RESOURCES or name in MONITOR_RESOURCES,name
                     assert not (p.parent==PurePosixPath('naiyue_rag') and p.name in HISTORICAL),name
             assert 'naiyue_rag/__main__.py' in names and 'naiyue_rag/cli.py' in names
     else:
@@ -64,6 +65,8 @@ def audit(path,expected_version=None):
                 assert p.parts[0] not in {'tests','experiments','data','research','examples','scripts','docs','.github'}
                 assert not p.name.startswith('.env')
                 assert not (p.parent==PurePosixPath('naiyue_rag') and p.name in HISTORICAL),name
+    if 'naiyue_rag/monitor/app.py' in names:
+        assert MONITOR_RESOURCES | {'naiyue_rag/monitor/history.py','naiyue_rag/monitor/runtime.py'} <= names
     if GIT_SYNC_MODULES & names:
         assert GIT_SYNC_MODULES <= names
     return {'version':version if path.suffix=='.whl' else expected_version,'artifact':path.name,'files':len(names),'bytes':path.stat().st_size,'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}

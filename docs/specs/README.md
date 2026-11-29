@@ -1,5 +1,15 @@
 # 阶段 Spec
 
+[Spec0078 · 跳过没有可编码正文的分片](0078-skip-empty-encoding-fragments.md) 记录 blank fragment 修复与旧索引兼容。
+
+## MCP 开发机 IP 直连
+
+[Spec0077](0077-mcp-network-binding.md) 记录独立的 `mcp.host`、监听与 Host 校验、旧配置兼容，以及主测试 Agent 跨机连接的配置和验收步骤。
+
+## 服务监控、Trace 回放与 Agent 运行参数（详细实现 Spec）
+
+[Spec0076](0076-service-monitoring-dashboard.md) 固化已确认的概览、请求记录、查证详情布局，以同一知识块的三次真实搜索记录验收轨迹与排名。列出只读 API、运行库三表、八项 Agent 预算及在线与离线接线，按 A/A2/B/C/D 分片验证；监控功能待实现。
+
 ## 从知识库 Agent Trace 增补评测数据集（本机接线）
 
 [Spec0075](0075-trace-to-evaluation-dataset.md) 定义离线收集、转题、人工与模型标注、审核入集、版本修订和试跑。

@@ -1,4 +1,5 @@
 """Shared admission, scheduling and recovery for one Git-managed knowledge base."""
+from concurrent.futures import Future, wait
 from contextlib import ExitStack
 import logging
 import re
@@ -42,14 +43,18 @@ class SyncJob:
 
 
 class GitSync:
-    def __init__(self, directory, run, active, *, identity, interval_days=0, clock=time.time):
+    def __init__(self, directory, run, active, *, identity, interval_days=0, clock=time.time,
+                 shutdown_timeout_seconds=10):
         self.store = SyncStore(directory)
         self.run = run
         self.active = active
         self.identity = identity
         self.interval_days = interval_days
         self.clock = clock
+        self.shutdown_timeout_seconds = shutdown_timeout_seconds
         self._mutex = threading.Lock()
+        self._close_lock = threading.Lock()
+        self._closed = None
         self._stopping = threading.Event()
         self._worker = None
         self._timer = None
@@ -107,6 +112,25 @@ class GitSync:
 
     def close(self):
         self._stopping.set()
+        with self._close_lock:
+            if self._closed is None:
+                self._closed = Future()
+                threading.Thread(target=self._finish_close, name="git-sync-close", daemon=True).start()
+        if wait((self._closed,), timeout=self.shutdown_timeout_seconds).done:
+            self._closed.result()
+        else:
+            LOGGER.warning("git_sync_shutdown_timeout host_id=%s", self._host)
+
+    def _finish_close(self):
+        try:
+            self._drain()
+        except Exception as exc:
+            LOGGER.error("git_sync_close_failed error_type=%s", type(exc).__name__)
+            self._closed.set_exception(exc)
+        else:
+            self._closed.set_result(None)
+
+    def _drain(self):
         if self._timer is not None:
             self._timer.join()
         with self._mutex:

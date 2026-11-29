@@ -12,7 +12,13 @@ PROTOCOL_VERSION=1
 def configuration_identity(settings,registry=None):
     from .core.model_registry import load_model_registry
     registry=registry or load_model_registry(settings)
-    wire=json.dumps({'settings':settings.to_dict(),'models_identity':registry.identity,
+    management_settings = settings.to_dict()
+    # The standalone MCP listener is outside the local management handshake.
+    for key in ('mcp', 'agent', 'monitoring'):
+        management_settings.pop(key, None)
+    if 'git_sync' in management_settings:
+        management_settings['git_sync'].pop('git_timeout_seconds', None)
+    wire=json.dumps({'settings':management_settings,'models_identity':registry.identity,
         'execution_contract':'shared-retrieval-v1'},sort_keys=True,ensure_ascii=False,separators=(',',':'),allow_nan=False)
     return hashlib.sha256(wire.encode('utf-8')).hexdigest()
 

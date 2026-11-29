@@ -109,6 +109,10 @@ class KnowledgeAgentService:
             or timeout_seconds <= 0
         ):
             raise ValueError("agent_invalid_settings")
+        self._budgets = dict(capacity=capacity, model_calls=model_calls, tool_calls=tool_calls,
+                             parallel_tools=parallel_tools, timeout_seconds=timeout_seconds,
+                             max_input_bytes=max_input_bytes, model_concurrency=model_concurrency,
+                             max_answer_bytes=max_answer_bytes)
         self._trace_writer = trace_writer
         self._trace_configuration = trace_configuration
         self._capacity = capacity
@@ -327,6 +331,12 @@ class KnowledgeAgentService:
             task.cancel()
         await asyncio.gather(*running, return_exceptions=True)
 
+    def monitor_snapshot(self):
+        return self._access.service.status() | {
+            "agent_inflight": len(self._tasks),
+            "waiting_for_permit": self._access.waiting_for_permit,
+        }
+
     def submit(
         self,
         question,
@@ -366,7 +376,7 @@ class KnowledgeAgentService:
             uid, question, attachment, upstream_run_id=upstream_run_id, upstream_call_id=upstream_call_id,
             scope=scope_document_ids, excluded=exclude_document_ids,
             expected_revision=expected_revision, timeout_seconds=min(seconds, self._timeout),
-            capture_profile="retrieval_and_calls",
+            capture_profile="retrieval_and_calls", budgets=self._budgets,
         ) if self._trace_writer else None
         task = asyncio.create_task(
             self._run(
@@ -412,6 +422,7 @@ class KnowledgeAgentService:
                 elapsed_seconds=asyncio.get_running_loop().time() - started,
                 model_calls=ctx.model_attempts if ctx else 0,
                 tool_calls=ctx.tool_attempts if ctx else 0,
+                tool_budget_used=len(ctx.calls) if ctx else 0,
             )
 
         try:

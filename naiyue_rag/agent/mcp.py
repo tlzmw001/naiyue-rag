@@ -1,15 +1,16 @@
-"""Run the authenticated Knowledge Agent MCP service on loopback."""
+"""Run the authenticated Knowledge Agent MCP service on its configured IP."""
 
 import argparse
 import asyncio
 from contextlib import asynccontextmanager
 import hmac
+from ipaddress import IPv6Address
 import json
 import logging
 import os
 import re
-from urllib.parse import urlsplit
 from uuid import uuid4
+import time
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -17,7 +18,7 @@ from mcp_types import CallToolResult, TextContent
 from pydantic import UUID4
 from starlette.responses import JSONResponse
 
-from ..core.application_settings import load_application_settings
+from ..core.application_settings import DEFAULT_MCP_HOST, MCPSettings, load_application_settings
 from ..storage.git_sync_store import SyncError
 from .host import open_knowledge_agent
 
@@ -25,6 +26,7 @@ LOGGER = logging.getLogger(__name__)
 TOKEN_ENV = "NAIYUE_RAG_MCP_TOKEN"
 SYNC_TOKEN_ENV = "NAIYUE_RAG_MCP_SYNC_TOKEN"
 RESULT_BUDGET = 60 * 1024
+_LOOPBACK_HOSTS = ("127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*")
 _PUBLIC_ERRORS = {
     "agent_closed", "agent_overloaded", "agent_invalid_request", "agent_input_limit",
     "agent_invalid_deadline", "agent_answer_limit", "agent_empty_answer", "agent_invalid_tool_response",
@@ -32,16 +34,49 @@ _PUBLIC_ERRORS = {
 }
 
 
+def _allowed_hosts(host, port):
+    address = MCPSettings(host).host
+    if port is not None and (type(port) is not int or not 1 <= port <= 65535):
+        raise ValueError("mcp_invalid_port")
+    if address == DEFAULT_MCP_HOST:
+        return _LOOPBACK_HOSTS
+    if port is None:
+        raise ValueError("mcp_invalid_port")
+    authority = f"[{address}]" if ":" in address else address
+    with_port = f"{authority}:{port}"
+    return (authority, with_port) if port == 80 else (with_port,)
+
+
+def _canonical_authority(authority):
+    if not authority.startswith(b"["):
+        return authority
+    literal, closing_bracket, port = authority[1:].partition(b"]")
+    if not closing_bracket or b"%" in literal:
+        return b""
+    try:
+        address = IPv6Address(literal.decode("ascii"))
+    except ValueError:
+        return b""
+    return b"[" + str(address).encode("ascii") + b"]" + port
+
+
 class MCPBoundary:
-    def __init__(self, app, token, sync_token=None):
+    def __init__(self, app, token, sync_token=None, *, allowed_hosts=_LOOPBACK_HOSTS):
         if not isinstance(token, str) or re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token) is None:
             raise ValueError("mcp_invalid_token")
         self.app = app
+        self.allowed_hosts = frozenset(host.encode("ascii") for host in allowed_hosts)
         self.expected = ("Bearer " + token).encode("ascii")
         if sync_token is not None and (sync_token == token or not isinstance(sync_token, str)
                                        or re.fullmatch(r"[A-Za-z0-9_-]{32,128}", sync_token) is None):
             raise ValueError("mcp_invalid_sync_token")
         self.sync_auth = ("Bearer " + sync_token).encode("ascii") if sync_token else None
+
+    def _allows_host(self, authority):
+        base, separator, port = authority.rpartition(b":")
+        if separator and base + b":*" in self.allowed_hosts:
+            return 0 < len(port) <= 5 and port.isdigit() and 0 < int(port) <= 65535
+        return authority in self.allowed_hosts
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -54,15 +89,13 @@ class MCPBoundary:
         if len(auth) != 1 or not (manage_sync or hmac.compare_digest(auth[0], self.expected)):
             return await JSONResponse({"code": "mcp_unauthorized"}, status_code=401)(scope, receive, send)
         hosts = headers.get(b"host", [])
-        try:
-            host = urlsplit("http://" + hosts[0].decode("ascii")) if len(hosts) == 1 else None
-            local = (host and host.hostname in ("127.0.0.1", "localhost")
-                     and host.username is None and host.password is None
-                     and not (host.path or host.query or host.fragment))
-        except (ValueError, UnicodeError):
-            local = False
-        if not local or b"origin" in headers:
+        host = _canonical_authority(hosts[0]) if len(hosts) == 1 else b""
+        if not self._allows_host(host) or b"origin" in headers:
             return await JSONResponse({"code": "mcp_origin_denied"}, status_code=403)(scope, receive, send)
+        if host != hosts[0]:
+            # The SDK matches Host as text. Forward the verified IPv6 spelling it expects.
+            scope = scope | {"headers": [(key, host if key.lower() == b"host" else value)
+                                         for key, value in scope["headers"]]}
         await self.app(scope | {"naiyue_manage_git_sync": manage_sync}, receive, send)
 
 
@@ -94,11 +127,18 @@ def _answer(result, request_id, archive_status):
     return CallToolResult(content=[], structured_content=output)
 
 
-def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None):
+def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None, host=DEFAULT_MCP_HOST, port=None,
+                   monitor_factory=None):
+    allowed_hosts = _allowed_hosts(host, port)
     @asynccontextmanager
     async def lifespan(_server):
         async with open_host() as (agent, archive_status, *sync):
-            yield (agent, archive_status, {}, sync[0] if sync else None)
+            state = (agent, archive_status, {}, sync[0] if sync else None)
+            if monitor_factory is None:
+                yield (*state, None)
+            else:
+                with monitor_factory(agent) as monitor:
+                    yield (*state, monitor)
 
     server = MCPServer("naiyue-knowledge-agent", lifespan=lifespan)
 
@@ -108,37 +148,66 @@ def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None):
         timeout_seconds: float | None = None, request_id: UUID4 | None = None,
     ) -> CallToolResult:
         """查证共享知识库并返回带来源的答案。需要主动取消时，调用前自行生成 request_id。"""
-        agent, archive_status, active, _ = ctx.request_context.lifespan_context
+        agent, archive_status, active, _, monitor = ctx.request_context.lifespan_context
         key = str(request_id or uuid4())
-        if key in active:
-            return _error("agent_request_in_use")
+        attempt = monitor.start(key) if monitor else None
+        outcome, code = "failed", "agent_request_failed"
+        output = {}
         try:
-            task = agent.submit(question, attachment=attachment, expected_revision=expected_revision,
-                                timeout_seconds=timeout_seconds, upstream_call_id=key)
-        except (ValueError, RuntimeError) as exc:
-            return _error(str(exc) if str(exc) in _PUBLIC_ERRORS else "agent_invalid_request")
-        active[key] = task.task_id
-        try:
-            return _answer(await task.result(), key, archive_status)
-        except asyncio.CancelledError:
-            if asyncio.current_task().cancelling():
-                agent.cancel(task.task_id)
-                raise
-            return _error("agent_cancelled")
-        except TimeoutError:
-            return _error("agent_timeout")
-        except Exception as exc:
-            code = getattr(exc, "code", None) or str(exc)
-            LOGGER.warning("mcp_investigation_failed task_id=%s error_type=%s",
-                           task.task_id, type(exc).__name__)
-            return _error(code if isinstance(code, str) and code in _PUBLIC_ERRORS else "agent_request_failed")
+            if key in active:
+                outcome, code = "rejected", "agent_request_in_use"
+                return _error(code)
+            try:
+                task = agent.submit(question, attachment=attachment, expected_revision=expected_revision,
+                                    timeout_seconds=timeout_seconds, upstream_call_id=key)
+            except (ValueError, RuntimeError) as exc:
+                outcome = "rejected"
+                code = str(exc) if str(exc) in _PUBLIC_ERRORS else "agent_invalid_request"
+                return _error(code)
+            output["task_id"] = task.task_id
+            active[key] = task.task_id
+            if attempt:
+                monitor.accept(attempt[0], key, attempt[1], task.task_id)
+            try:
+                result = await task.result()
+                output.update(archive_status=result.get("archive_status", archive_status),
+                              source_count=len(result["sources"]))
+                reply = _answer(result, key, archive_status)
+                if reply.is_error:
+                    code = "agent_answer_limit"
+                else:
+                    outcome, code = "success", None
+                    output.update(reply.structured_content)
+                return reply
+            except asyncio.CancelledError:
+                outcome, code = "cancelled", "agent_cancelled"
+                if asyncio.current_task().cancelling():
+                    agent.cancel(task.task_id)
+                    raise
+                return _error(code)
+            except TimeoutError:
+                outcome, code = "timeout", "agent_timeout"
+                return _error(code)
+            except Exception as exc:
+                candidate = getattr(exc, "code", None) or str(exc)
+                LOGGER.warning("mcp_investigation_failed task_id=%s error_type=%s",
+                               task.task_id, type(exc).__name__)
+                code = candidate if isinstance(candidate, str) and candidate in _PUBLIC_ERRORS else code
+                if code == "retrieval_timeout":
+                    outcome = "timeout"
+                return _error(code)
+            finally:
+                active.pop(key, None)
         finally:
-            active.pop(key, None)
+            if attempt:
+                identity, created, tick = attempt
+                monitor.finish(identity, key, created, round((time.monotonic() - tick) * 1000),
+                               outcome, code, output)
 
     @server.tool()
     async def cancel_knowledge_task(request_id: UUID4, ctx: Context) -> CallToolResult:
         """取消本服务中该请求 ID 对应的在途查证。"""
-        agent, _, active, _ = ctx.request_context.lifespan_context
+        agent, _, active, _, _ = ctx.request_context.lifespan_context
         task_id = active.get(str(request_id))
         return CallToolResult(content=[], structured_content={
             "cancelled": task_id is not None and agent.cancel(task_id),
@@ -151,7 +220,7 @@ def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None):
             request = ctx.request_context.request
             if not getattr(request, "scope", {}).get("naiyue_manage_git_sync"):
                 return _error("sync_forbidden")
-            _, _, _, sync = ctx.request_context.lifespan_context
+            _, _, _, sync, _ = ctx.request_context.lifespan_context
             if sync is None:
                 return _error("sync_unconfigured")
             try:
@@ -163,10 +232,10 @@ def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None):
                 return _error(exc.code)
             return CallToolResult(content=[], structured_content=result)
 
-    transport = TransportSecuritySettings(allowed_hosts=["localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*"])
+    transport = TransportSecuritySettings(allowed_hosts=list(allowed_hosts))
     app = server.streamable_http_app(stateless_http=True, max_request_body_size=max_request_bytes,
                                     transport_security=transport)
-    return MCPBoundary(app, token, sync_token)
+    return MCPBoundary(app, token, sync_token, allowed_hosts=allowed_hosts)
 
 
 def main():
@@ -183,9 +252,17 @@ def main():
         parser.error(f"set {TOKEN_ENV} to a 32–128 character URL-safe secret")
     settings = load_application_settings(args.config)
     sync_token = os.environ.get(SYNC_TOKEN_ENV) if settings.git_sync is not None else None
+    monitor_factory = None
+    if settings.monitoring.enabled:
+        from ..monitor.runtime import Monitor
+
+        def monitor_factory(agent):
+            return Monitor(settings, args.model, agent.monitor_snapshot)
+
     app = create_mcp_app(lambda: open_knowledge_agent(settings, args.model, serve_git_sync=True), token=token,
-                         max_request_bytes=settings.service.max_request_bytes, sync_token=sync_token)
-    uvicorn.run(app, host=settings.service.host, port=args.port, proxy_headers=False, workers=1,
+                         max_request_bytes=settings.service.max_request_bytes, sync_token=sync_token,
+                         host=settings.mcp.host, port=args.port, monitor_factory=monitor_factory)
+    uvicorn.run(app, host=settings.mcp.host, port=args.port, proxy_headers=False, workers=1,
                 timeout_graceful_shutdown=settings.service.shutdown_timeout_seconds, access_log=False)
 
 

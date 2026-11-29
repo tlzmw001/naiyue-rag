@@ -50,10 +50,12 @@ def parser():
     result.add_argument('--parent-watch',action='store_true',help=argparse.SUPPRESS)
     result.add_argument('--instance-id',help=argparse.SUPPRESS)
     commands=result.add_subparsers(dest='command')
-    for name in ('chat','documents','document','ingest','remove','query','status','models','eval'):
+    for name in ('chat','documents','document','ingest','remove','query','status','models','eval','monitor'):
         child=commands.add_parser(name)
         child.add_argument('--config',default=argparse.SUPPRESS)
-        if name=='eval':
+        if name=='monitor':
+            child.add_argument('--port',type=int)
+        elif name=='eval':
             from .validation.evaluation_cli import register
             evaluation=child.add_subparsers(dest='eval_command',required=True)
             register(evaluation)
@@ -116,6 +118,9 @@ def main(argv=None):
             from .service import run_service
             run_service(settings,parent_watch=args.parent_watch,instance_id=args.instance_id);return 0
         if args.parent_watch or args.instance_id:raise LocalServiceError('service_invalid_request')
+        if args.command=='monitor':
+            from .monitor.app import run_monitor
+            return run_monitor(settings,args.port)
         if args.command=='eval':
             from .validation.evaluation_run import run_evaluation
             return run_evaluation(settings,args.questions,args.output,

@@ -103,3 +103,47 @@ def test_cleanup_errors_are_safe_and_do_not_mask_primary_failure(runtime_job,mon
     else:
         with pytest.raises(SettingsError,match='application_close_failed'):runtime.close()
     assert 'SYNTHETIC_PRIVATE_CLOSE' not in caplog.text
+
+
+def test_ingest_ignores_blank_fragments_and_reopens_published_bundle(runtime_job):
+    from dataclasses import replace
+
+    from naiyue_rag.core.ingestion_settings import IngestionSettings
+    from naiyue_rag.runtime import ApplicationRuntime
+    from pathlib import Path
+
+    _, _, settings = runtime_job
+    root = Path(settings.knowledge_base_root)
+    (root / "blank-boundary.md").write_text("abcdefghij\n\nsecond paragraph", encoding="utf-8")
+    settings = replace(settings, ingestion=IngestionSettings(10, 0))
+    with ApplicationRuntime(settings) as runtime:
+        assert runtime.ingest(expected_revision=0)["status"] == "activated"
+    with ApplicationRuntime(settings) as runtime:
+        assert runtime.documents()["active"]["revision"] == 1
+        result = runtime.query("second paragraph", expected_revision=1)
+        assert result["evidence"]
+
+
+def test_search_trace_captures_permit_and_scheduler_timings(runtime_job):
+    import asyncio
+
+    from naiyue_rag.core.candidate_trace import stage_observer
+    from naiyue_rag.serving import RetrievalService
+    from naiyue_rag.serving.knowledge_access import LocalKnowledgeAccess
+
+    runtime, _, settings = runtime_job
+    runtime.ingest(expected_revision=0)
+    events = []
+
+    async def search():
+        with RetrievalService(settings) as service:
+            access = LocalKnowledgeAccess(service)
+            token = stage_observer.set(lambda stage, state, data, hits: events.append((stage, data)))
+            try:
+                await access.search_knowledge("feature_x", expected_revision=1)
+            finally:
+                stage_observer.reset(token)
+
+    asyncio.run(search())
+    data = next(data for stage, data in events if stage == "retrieval_timing")
+    assert all(data[key] >= 0 for key in ("permit_wait_seconds", "queue_seconds", "execution_seconds"))

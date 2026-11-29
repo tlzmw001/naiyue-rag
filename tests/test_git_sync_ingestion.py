@@ -347,3 +347,17 @@ def test_git_manifest_excludes_marked_evaluation_subtree(tmp_path):
     assert source.manifest(job, tree, tracked=False) == {}
     source.settings = replace(source.settings, source_directory="materials/knowledge")
     assert set(source.manifest(job, tree, tracked=False)) == {"doc.md"}
+
+
+def test_git_command_budget_is_independent_of_http(runtime_job):
+    from naiyue_rag.serving.git_sync_host import GitIngestion
+    from naiyue_rag.core.model_registry import load_model_registry
+
+    _, _, settings = runtime_job
+    settings = replace(settings,
+                       service=replace(settings.service, request_timeout_seconds=14_400),
+                       git_sync=GitSyncSettings(".", "origin", "main", ".", git_timeout_seconds=3))
+    ingestion = GitIngestion(settings, None, load_model_registry(settings), None)
+    assert ingestion.git.timeout == 3
+    different_budget = replace(settings, git_sync=replace(settings.git_sync, git_timeout_seconds=17))
+    assert ingestion.source == GitIngestion(different_budget, None, load_model_registry(settings), None).source
