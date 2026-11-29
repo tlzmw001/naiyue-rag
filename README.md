@@ -30,7 +30,7 @@ nyr --help
 从 PyPI 安装当前版本：
 
 ```sh
-pip install --upgrade naiyue-rag==0.3.0
+pip install --upgrade naiyue-rag==0.3.1
 ```
 
 一次安装会装齐全部正式功能的运行依赖，包括 PyTorch、Transformers 和 Sentence Transformers。依赖包允许联网下载，模型权重需要另行显式准备。
@@ -128,7 +128,7 @@ Markdown → 结构准备与切分 → Dense / Sparse 编码 → Chroma + BM25 �
 
 - 输入材料以 Markdown 为主；PDF、图片和网页解析尚未提供。
 - `chat` 当前提供终端检索，不生成回答，也不维护 Agent 会话记忆。
-- 检索管理服务和 MCP 各自监听本机回环地址，并使用独立凭证。跨机 MCP 部署可按 [MCP 接入说明](docs/specs/0071-knowledge-agent-mcp.md) 配置内网 HTTPS 转发。
+- 检索管理服务监听本机回环。MCP 默认也使用回环；要让另一台机器直连，在应用配置的 `mcp.host` 填开发机内网 IP，用原启动参数 `--port` 指定端口。客户端使用 `http://<开发机IP>:<端口>/mcp` 和原 MCP Bearer 凭据。见[开发机配置与验收](docs/specs/0077-mcp-network-binding.md)及 [HTTPS 代理接入说明](docs/specs/0071-knowledge-agent-mcp.md)。
 - Windows 保留文件同步、SQLite 事务和完整性审计；目录元数据的突然断电持久性与 POSIX 平台不同。
 - 本地合成验证与真实资料质量、模型效果及大库性能验收分别记录。
 
