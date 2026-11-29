@@ -106,12 +106,13 @@ def smoke(root,expected_version=None):
         sources=sorted(({key:item[key] for key in ('source_path','source_sha256')}
                         for item in listed['documents']),key=lambda item:item['source_path'])
         corpus=root/'offline-corpus.json'
-        corpus.write_text(json.dumps(dict(schema_version=1,corpus_ref='installed-smoke',sources=sources)))
+        corpus.write_text(json.dumps(dict(schema_version=1,corpus_ref='installed-smoke',sources=sources)),
+                          encoding='utf-8')
         eval_root=root/'isolated-evaluation'
         shutil.copytree(config.parent,eval_root)
         eval_config=eval_root/'config.yaml'
         probes=root/'offline-probes.jsonl'
-        probes.write_text(json.dumps(dict(id='fixture',query='feature_x threshold'))+'\n')
+        probes.write_text(json.dumps(dict(id='fixture',query='feature_x threshold'))+'\n',encoding='utf-8')
         offline_run=root/'offline-stages'
         labels=root/'offline-labels'
         scores=root/'offline-scores'
@@ -159,7 +160,7 @@ asyncio.run(record())
         run('eval','score','--run',str(offline_run),'--gold',str(labels/'gold.jsonl'),
             '--k','1','--output',str(scores))
         assert len(calls)==before_eval+2
-        assert json.loads((scores/'score.json').read_text())['rows']==[dict(id='fixture',state='pending')]
+        assert json.loads((scores/'score.json').read_text(encoding='utf-8'))['rows']==[dict(id='fixture',state='pending')]
 
         # Query persists across a fresh service process; original source unavailable.
         source.rename(source.with_name('source-offline'))
