@@ -1,6 +1,6 @@
 # 本机安装与使用
 
-本页对应0.3.0发行源码；发布验证通过后使用`pip install --upgrade naiyue-rag==0.3.0`。版本发布状态见对应GitHub Release，源码安装及本地wheel安装同样可用。
+本页对应0.3.1发行源码；发布验证通过后使用`pip install --upgrade naiyue-rag==0.3.1`。版本发布状态见对应GitHub Release，源码安装及本地wheel安装同样可用。
 
 ## 安装
 
@@ -12,7 +12,7 @@ python3.12 -m venv .venv
 # Windows PowerShell：.venv\Scripts\Activate.ps1
 python -m pip install .
 # 或使用已经构建的本地候选wheel：
-# python -m pip install /绝对路径/naiyue_rag-0.3.0-py3-none-any.whl
+# python -m pip install /绝对路径/naiyue_rag-0.3.1-py3-none-any.whl
 nyr --help
 ```
 
@@ -86,8 +86,8 @@ Windows 保留文件同步、SQLite 事务和完整性审计，目录元数据�
 python -m pip install -r requirements-dev.txt
 python scripts/run_formal_tests.py
 python -m build
-python scripts/inspect_distribution.py dist/naiyue_rag-0.3.0-py3-none-any.whl dist/naiyue_rag-0.3.0.tar.gz
-python scripts/validate_candidate.py --wheel dist/naiyue_rag-0.3.0-py3-none-any.whl --venv /新的临时目录/venv
+python scripts/inspect_distribution.py dist/naiyue_rag-0.3.1-py3-none-any.whl dist/naiyue_rag-0.3.1.tar.gz
+python scripts/validate_candidate.py --wheel dist/naiyue_rag-0.3.1-py3-none-any.whl --venv /新的临时目录/venv
 ```
 
 干净安装smoke使用合成本机模型HTTP服务与原生Chroma/BM25/SQLite，离开源码目录执行真实入口，验证重复摄取、源目录离线后查询、服务复用和退出；不调用真实厂商或下载权重。历史实验测试继续保留，其私有旧快照/环境不能作为新克隆的隐式依赖；本机全量与正式独立套件分别记录。
@@ -98,4 +98,4 @@ python scripts/validate_candidate.py --wheel dist/naiyue_rag-0.3.0-py3-none-any.
 
 本地 Embedding 的 Ollama 接入、Mac 实测结果和 Linux 无 GPU 开发机验收步骤见[本地 Embedding 操作说明](local-embedding.md)。wheel 另提供 `nyr-embedding-audit` 命令；安装 Python 包后，仍须另装 Ollama、下载同版本 GitHub Release 的模型附件并核对 SHA-256。该验证使用独立配置和数据目录，不会自动切换已有知识库的模型或索引。
 
-候选包提供 `nyr monitor --config <部署用 YAML> --port <监控端口>`。页面使用同一配置读取历史 Trace。在线统计可在主 YAML 中设置 `monitoring.enabled: true` 并重启 MCP。部署、访问范围及验收见[监控 Spec](specs/0076-service-monitoring-dashboard.md#8-本机交付和开发机验收)。
+0.3.1 提供 `nyr monitor --config <部署用 YAML> --port <监控端口>`。页面使用同一配置读取历史 Trace。在线统计可在主 YAML 中设置 `monitoring.enabled: true` 并重启 MCP。部署、访问范围及验收见[监控 Spec](specs/0076-service-monitoring-dashboard.md#8-本机交付和开发机验收)。
