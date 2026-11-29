@@ -139,3 +139,17 @@ def test_runtime_request_budget_blocks_probe_before_ingestion(tmp_path, monkeypa
     assert status == 2 and result['status'] == 'runtime_budget_exceeded'
     assert result['error_code'] == 'encoding_request_limit'
     assert [url.rsplit('/', 1)[-1] for url, _ in ollama.calls] == ['tags']
+
+
+def test_view_only_audit_skips_contextual_blank_fragments(tmp_path, monkeypatch):
+    path = configuration(tmp_path, '# Heading\n\nabcdefghij\n\nsecond paragraph')
+    config = yaml.safe_load(path.read_text())
+    config['ingestion'].update(chunk_size=10, chunk_overlap=0)
+    config['encoding']['representation']['text_layout'] = 'view_only'
+    path.write_text(yaml.safe_dump(config))
+    monkeypatch.setattr(audit, 'build_opener', lambda *_: LocalOllama())
+
+    result, status = audit.audit(path, probe=False)
+
+    assert status == 0
+    assert result['chunks'] == result['inputs'] == 4

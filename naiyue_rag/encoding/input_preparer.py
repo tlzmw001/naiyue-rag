@@ -2,7 +2,7 @@
 from ..core.encoding_settings import validate_encoding_settings
 from ..core.encoding_types import EncodingInput,fail_encoding,text_sha
 from ..core.errors import EncodingError
-from ..ingestion.chunk_preparation import ChunkRefiner
+from ..ingestion.chunk_preparation import ChunkRefiner, render_encoding_text
 from ..ingestion.document_relations import _registry
 
 
@@ -31,9 +31,7 @@ def _prepare_document_encoding_inputs(documents,chunks,settings,*,job_limits):
             ids.add(chunk.id);doc=registry[chunk.source_ref]
             expected=ChunkRefiner().transform(doc,[chunk],text_mode=settings.representation.document_text_mode)[0]
             if chunk.metadata.get('retrieval_view')!=expected.metadata['retrieval_view']:raise ValueError()
-            text=expected.metadata['retrieval_view']['text']
-            if settings.representation.text_layout=='contexts_then_view':
-                text='\n'.join([c['text'] for c in expected.metadata['contexts']]+[text])
+            text=render_encoding_text(expected,settings.representation.text_layout)
             output.append(_input(chunk.id,'document',text,settings,doc,expected.metadata['body_span']))
         if job_limits:plan_encoding_batches(output,settings)
         return output

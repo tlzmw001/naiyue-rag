@@ -160,7 +160,14 @@ class MetadataEnricher:
             _fail('enrichment_failed')
 
 
-def prepare_document(document, chunker, *, text_mode):
+def render_encoding_text(chunk, text_layout):
+    view = chunk.metadata['retrieval_view']['text']
+    if text_layout == 'contexts_then_view':
+        return '\n'.join([context['text'] for context in chunk.metadata['contexts']] + [view])
+    return view
+
+
+def prepare_document(document, chunker, *, text_mode, text_layout='contexts_then_view'):
     """Actual M2 rule pipeline; returns prepared chunks and original diagnostics."""
     if type(text_mode) is not str or text_mode not in ('raw', 'labeled_case'):
         _fail('invalid_text_mode')
@@ -176,6 +183,9 @@ def prepare_document(document, chunker, *, text_mode):
         raise
     except Exception:
         _fail('refinement_failed')
+    chunks = [chunk for chunk in chunks if render_encoding_text(chunk, text_layout).strip()]
+    for index, chunk in enumerate(chunks):
+        chunk.metadata['chunk_index'] = index
     try:
         chunks = MetadataEnricher().transform(document, chunks)
     except PreparationError:

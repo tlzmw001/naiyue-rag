@@ -81,7 +81,8 @@ def audit(config_path, *, probe):
     documents = MarkdownLoader(app.knowledge_base_root, app.storage.knowledge_base_id,
                                app.storage.max_file_bytes).load_all()
     chunks, _, _ = prepare_knowledge_base(documents, DocumentChunker(app.ingestion),
-                                          text_mode=encoding.representation.document_text_mode)
+                                          text_mode=encoding.representation.document_text_mode,
+                                          text_layout=encoding.representation.text_layout)
     # Widen only the in-memory audit budget so oversize inputs are counted before ingestion.
     per_input = max(encoding.runtime.max_input_utf8_bytes, app.storage.max_file_bytes * 4)
     audit_runtime = replace(encoding.runtime,

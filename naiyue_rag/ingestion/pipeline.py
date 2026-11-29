@@ -115,7 +115,8 @@ class IngestionPipeline:
             reuse={d.id for d in documents}-encode
             changed=[d for d in documents if d.id in encode]
             chunks,_,_=prepare_knowledge_base(changed,self.chunker,
-                text_mode=self.encoding_settings.representation.document_text_mode)
+                text_mode=self.encoding_settings.representation.document_text_mode,
+                text_layout=self.encoding_settings.representation.text_layout)
             inputs=self._inputs(changed,chunks)
             if reuse:
                 if base is None:raise ValueError()

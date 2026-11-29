@@ -78,3 +78,17 @@ def test_mutated_hash_or_profile_cannot_bypass_validation():
     with pytest.raises(EncodingError,match='^invalid_encoding_input$'):plan_encoding_batches([item],cfg)
     other=prepare_query_encoding_input('original',config(embedding={'model_revision':'new'}))
     with pytest.raises(EncodingError,match='^encoding_identity_mismatch$'):plan_encoding_batches([other],cfg)
+
+
+@pytest.mark.parametrize("layout", ["view_only", "contexts_then_view"])
+def test_blank_splitter_fragments_do_not_reach_encoding(tmp_path, layout):
+    source = document("abcdefghij\n\nsecond paragraph")
+    chunker = DocumentChunker(settings(tmp_path, 10, 0))
+    chunks, _ = prepare_document(source, chunker, text_mode="raw", text_layout=layout)
+    inputs = prepare_document_encoding_inputs([source], chunks, config(
+        representation={"document_text_mode": "raw", "text_layout": layout}))
+    assert [c.text for c in chunks] == ["abcdefghij", "second ", "paragraph"]
+    assert [c.metadata["chunk_index"] for c in chunks] == [0, 1, 2]
+    assert [c.id for c in chunks] == [i.item_id for i in inputs]
+    for chunk in chunks:
+        assert source.text[chunk.start_offset:chunk.end_offset] == chunk.text

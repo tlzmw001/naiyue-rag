@@ -45,7 +45,8 @@ class IndexBundleV2:
             if (snapshot.model_space_id,snapshot.representation_id,snapshot.dimensions)!= \
                     (cfg.model_space_id,cfg.representation_id,cfg.embedding.expected_dimensions):raise StorageError('bundle_identity_mismatch')
             expected,relations,diagnostics=prepare_knowledge_base(list(registry.values()),DocumentChunker(ingestion),
-                text_mode=cfg.representation.document_text_mode)
+                text_mode=cfg.representation.document_text_mode,
+                text_layout=cfg.representation.text_layout)
             by_id={c.id:c for c in chunks};wanted={c.id:c for c in expected};ids=[r.input.item_id for r in snapshot.records]
             if len(by_id)!=len(chunks) or set(by_id)!=set(wanted) or set(ids)!=set(by_id):raise StorageError('bundle_source_mismatch')
             if any(not _same(c.to_dict(),wanted[uid].to_dict()) for uid,c in by_id.items()) or \
@@ -93,7 +94,8 @@ def prepare_index_bundle_v2(documents,chunks,relations,encoding_snapshot,encodin
                             knowledge_base_id,encoding_settings,ingestion_settings):
     try:
         _,_,diagnostics=prepare_knowledge_base(copy.deepcopy(documents),DocumentChunker(ingestion_settings),
-            text_mode=encoding_settings.representation.document_text_mode)
+            text_mode=encoding_settings.representation.document_text_mode,
+                text_layout=encoding_settings.representation.text_layout)
         return IndexBundleV2(knowledge_base_id,documents,chunks,relations,encoding_settings,ingestion_settings,
             encoding_snapshot,encoding_summary,diagnostics)
     except StorageError:raise
