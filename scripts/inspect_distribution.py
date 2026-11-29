@@ -11,6 +11,13 @@ import zipfile
 
 HISTORICAL={'a2_snapshot.py','bootstrap.py','chroma_store.py','retrieval.py','tracing.py'}
 RESOURCES={'naiyue_rag/resources/config.yaml','naiyue_rag/resources/models.json'}
+AGENT_RESOURCES={'naiyue_rag/agent/knowledge.md','naiyue_rag/agent/skills/testing-knowledge/SKILL.md'}
+MCP_MODULES={'naiyue_rag/agent/host.py','naiyue_rag/agent/mcp.py'}
+GIT_SYNC_MODULES={'naiyue_rag/core/git_sync_settings.py','naiyue_rag/ingestion/git_source.py',
+                  'naiyue_rag/serving/git_sync.py','naiyue_rag/serving/git_sync_host.py',
+                  'naiyue_rag/storage/git_sync_store.py'}
+TRACE_MODULES={'naiyue_rag/trace/__main__.py','naiyue_rag/trace/writer.py',
+               'naiyue_rag/storage/trace_store.py','naiyue_rag/storage/trace_schema.py'}
 
 
 def audit(path,expected_version=None):
@@ -26,12 +33,18 @@ def audit(path,expected_version=None):
             entry=[n for n in names if n.endswith('.dist-info/entry_points.txt')]
             assert len(entry)==1 and 'nyr = naiyue_rag.cli:main' in archive.read(entry[0]).decode()
             assert RESOURCES<=names
+            requires_agent=any(dep.split('==')[0]=='langchain' for dep in metadata.get_all('Requires-Dist'))
+            if requires_agent or 'naiyue_rag/agent/runtime.py' in names:
+                assert AGENT_RESOURCES|TRACE_MODULES|{'naiyue_rag/agent/runtime.py'}<=names
+            if 'mcp==2.3.0' in metadata.get_all('Requires-Dist') or 'naiyue_rag/agent/mcp.py' in names:
+                assert MCP_MODULES<=names
+                assert {'mcp==2.3.0','mcp-types==2.3.0'}<=set(metadata.get_all('Requires-Dist'))
             for name in names:
                 p=PurePosixPath(name)
                 assert '..' not in p.parts and not p.is_absolute() and '\\' not in name and ':' not in name
                 assert name.startswith('naiyue_rag/') or '.dist-info/' in name
                 if name.startswith('naiyue_rag/'):
-                    assert name.endswith('.py') or name in RESOURCES,name
+                    assert name.endswith('.py') or name in RESOURCES or name in AGENT_RESOURCES,name
                     assert not (p.parent==PurePosixPath('naiyue_rag') and p.name in HISTORICAL),name
             assert 'naiyue_rag/__main__.py' in names and 'naiyue_rag/cli.py' in names
     else:
@@ -40,6 +53,10 @@ def audit(path,expected_version=None):
             assert all(not PurePosixPath(m.name).is_absolute() and '..' not in PurePosixPath(m.name).parts and '\\' not in m.name for m in members)
             names={str(PurePosixPath(m.name).relative_to(PurePosixPath(m.name).parts[0])) for m in members if m.isfile()}
             assert RESOURCES<=names
+            if 'naiyue_rag/agent/runtime.py' in names:
+                assert AGENT_RESOURCES|TRACE_MODULES<=names
+            if 'naiyue_rag/agent/mcp.py' in names:
+                assert MCP_MODULES<=names
             assert {'pyproject.toml','packaging_support.py','README.md'}<=names
             for name in names:
                 p=PurePosixPath(name)
@@ -47,6 +64,8 @@ def audit(path,expected_version=None):
                 assert p.parts[0] not in {'tests','experiments','data','research','examples','scripts','docs','.github'}
                 assert not p.name.startswith('.env')
                 assert not (p.parent==PurePosixPath('naiyue_rag') and p.name in HISTORICAL),name
+    if GIT_SYNC_MODULES & names:
+        assert GIT_SYNC_MODULES <= names
     return {'version':version if path.suffix=='.whl' else expected_version,'artifact':path.name,'files':len(names),'bytes':path.stat().st_size,'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
 
 

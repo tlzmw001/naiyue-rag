@@ -108,7 +108,8 @@ class VersionResources:
                 yield
                 checkpoint()
         except Exception as error:
-            if entry is not None and getattr(error, 'code', '').startswith(('bundle_', 'chroma_', 'bm25_', 'catalog_')):
+            code = getattr(error, 'code', '')
+            if entry is not None and code != 'catalog_revision_conflict' and code.startswith(('bundle_', 'chroma_', 'bm25_', 'catalog_')):
                 with self._lock:
                     entry.invalid = True
             raise

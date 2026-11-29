@@ -1,6 +1,7 @@
 """Prepare one query against one audited version; no retrieval or active mutation."""
 import copy
 import logging
+from ..core.candidate_trace import observe_stage, stage_observer
 from ..core.encoding_settings import EncodingSettings
 from ..core.storage_settings import StorageSettings
 from ..core.encoding_types import text_sha
@@ -111,6 +112,8 @@ class QueryPipeline:
             self._validate()
             processed=self.processor.process(query,scope_document_ids=scope_document_ids,
                 exclude_document_ids=exclude_document_ids,expected_revision=expected_revision)
+            if stage_observer.get() is not None:
+                observe_stage("query_normalized", data=dict(content=processed.query))
             self._record(context,stage,dict(status='validated'))
             stage='resources';selected,base=self.manager._document_bundle(processed.expected_revision)
             if selected is not None:

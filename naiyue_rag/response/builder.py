@@ -3,6 +3,7 @@ import copy
 import json
 import logging
 import time
+from ..core.candidate_trace import observe_stage, stage_observer
 from ..core.evidence_settings import EvidenceSettings
 from ..core.rerank_results import RerankResult
 from ..query.knowledge_reader import KnowledgeReader
@@ -75,7 +76,14 @@ class ResponseBuilder:
                 active=None if prepared.active is None else prepared.active.to_dict(),query_sha256=prepared.query_sha256,
                 raw_query_sha256=prepared.raw_query_sha256,
                 context_text='\n\n'.join(parts),evidence=selected,omitted=omitted,observations=observations)
-            if len(json.dumps(output,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode('utf-8'))>cfg.max_response_bytes:
+            response_size=len(json.dumps(output,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode('utf-8'))
+            if stage_observer.get() is not None:
+                observe_stage("packing", state="failed" if response_size>cfg.max_response_bytes
+                              else "ok" if selected else "empty",
+                              data=dict(**observations["packing"], omitted=omitted, response_bytes=response_size,
+                                        max_context_characters=cfg.max_context_characters,
+                                        max_response_bytes=cfg.max_response_bytes))
+            if response_size>cfg.max_response_bytes:
                 raise EvidenceError('evidence_response_limit',observations)
             return copy.deepcopy(output)
         except EvidenceError:raise

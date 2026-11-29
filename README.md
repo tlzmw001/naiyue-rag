@@ -14,7 +14,7 @@ Naiyue RAG 是一个本地运行的知识检索服务。导入文档后，可以
 - **增量更新**：复用未变化文档的编码，新增或变化的文档重新编码；模型、表示或切分策略改变时重新计算。
 - **追溯证据**：检索结果绑定同一活动版本，保留来源指纹、实际位置和本次调用用量；已入库内容可在原始目录离线后继续查询。
 - **独立使用**：提供 Python 核心库、本机 HTTP 服务和 `nyr` 命令，核心检索链路独立于 Agent 和界面。
-- **共享检索模块**：提供独立 Python 服务对象，支持有界并发、排队、可配置期限和协作取消，供后续 Agent/MCP 接入。用法见[共享检索说明](https://github.com/tlzmw001/naiyue-rag/blob/main/docs/shared-retrieval.md)。
+- **共享检索模块**：提供独立 Python 服务对象，支持有界并发、排队、可配置期限和协作取消，供知识库 Agent 和 MCP 共用。用法见[共享检索说明](https://github.com/tlzmw001/naiyue-rag/blob/main/docs/shared-retrieval.md)。
 
 ## 安装
 
@@ -30,7 +30,7 @@ nyr --help
 从 PyPI 安装当前版本：
 
 ```sh
-pip install --upgrade naiyue-rag==0.2.0
+pip install --upgrade naiyue-rag==0.3.0
 ```
 
 一次安装会装齐全部正式功能的运行依赖，包括 PyTorch、Transformers 和 Sentence Transformers。依赖包允许联网下载，模型权重需要另行显式准备。
@@ -128,7 +128,7 @@ Markdown → 结构准备与切分 → Dense / Sparse 编码 → Chroma + BM25 �
 
 - 输入材料以 Markdown 为主；PDF、图片和网页解析尚未提供。
 - `chat` 当前提供终端检索，不生成回答，也不维护 Agent 会话记忆。
-- 服务只监听本机回环地址，并校验独立服务 Token；当前不提供远程访问、前端或 MCP。
+- 检索管理服务和 MCP 各自监听本机回环地址，并使用独立凭证。跨机 MCP 部署可按 [MCP 接入说明](docs/specs/0071-knowledge-agent-mcp.md) 配置内网 HTTPS 转发。
 - Windows 保留文件同步、SQLite 事务和完整性审计；目录元数据的突然断电持久性与 POSIX 平台不同。
 - 本地合成验证与真实资料质量、模型效果及大库性能验收分别记录。
 

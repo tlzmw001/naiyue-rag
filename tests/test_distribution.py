@@ -68,9 +68,9 @@ def test_archive_audit_uses_posix_member_names_on_windows(tmp_path,monkeypatch):
     archive=tmp_path/'candidate.tar.gz'
     with tarfile.open(archive,'w:gz') as stream:
         for name in ('pyproject.toml','packaging_support.py','README.md',
-                     'naiyue_rag/resources/config.yaml','naiyue_rag/resources/models.json'):
+                     'naiyue_rag/resources/config.yaml','naiyue_rag/resources/models.json','naiyue_rag/agent/knowledge.md'):
             data=b'synthetic archive-path fixture';info=tarfile.TarInfo('candidate/'+name);info.size=len(data)
             stream.addfile(info,io.BytesIO(data))
     audit=runpy.run_path(str(ROOT/'scripts/inspect_distribution.py'))['audit']
     monkeypatch.setitem(audit.__globals__,'Path',PureWindowsPath)
-    assert audit(archive)['files']==5
+    assert audit(archive)['files']==6

@@ -72,19 +72,29 @@ class _InitializationLogFilter(logging.Filter):
         return True
 
 
-class SparseTokenizer:
-    def __init__(self,settings):
-        validate_sparse_settings(settings)
-        self.settings=settings
-        dictionary=Path(jieba.__file__).parent/'dict.txt'
-        payload=_read_resource(dictionary,settings.max_resource_bytes,'sparse_dictionary_read_failed')
-        dictionary_sha=hashlib.sha256(payload).hexdigest()
-        self._identity={'policy':POLICY,'jieba_version':jieba.__version__,'dictionary_sha256':dictionary_sha,
+def _dictionary_identity(settings):
+    validate_sparse_settings(settings)
+    dictionary=Path(jieba.__file__).parent/'dict.txt'
+    payload=_read_resource(dictionary,settings.max_resource_bytes,'sparse_dictionary_read_failed')
+    identity={'policy':POLICY,'jieba_version':jieba.__version__,'dictionary_sha256':hashlib.sha256(payload).hexdigest(),
             'chinese_mode':'search','hmm':False,'min_chinese_term_length':settings.min_chinese_term_length,
             'lowercase':settings.lowercase,'lexical_pattern':SEGMENTS.pattern}
+    return payload,identity
+
+
+def tokenizer_fingerprint(settings):
+    """Validate and identify the dictionary without initializing its writable cache."""
+    return digest(_dictionary_identity(settings)[1])
+
+
+class SparseTokenizer:
+    def __init__(self,settings):
+        self.settings=settings
+        payload,self._identity=_dictionary_identity(settings)
         self.tokenizer_id=digest(self._identity)
         cache_identity={'policy':'jieba-cache-v1','jieba_version':jieba.__version__,
-            'dictionary_sha256':dictionary_sha,'python_version':list(sys.version_info[:2]),'marshal_version':marshal.version}
+            'dictionary_sha256':self._identity['dictionary_sha256'],
+            'python_version':list(sys.version_info[:2]),'marshal_version':marshal.version}
         root=Path(settings.cache_dir);_check_path(root)
         self.cache_directory=root/digest(cache_identity)
         _check_path(self.cache_directory)

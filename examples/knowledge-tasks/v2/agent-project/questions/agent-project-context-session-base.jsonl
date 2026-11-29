@@ -1,0 +1,2 @@
+{"id":"agent-project-context-session-p1","query":"原项目侧栏里，右键项目菜单如何用键盘打开和退出，旧测试验证初始焦点与关闭后的焦点各在哪里？"}
+{"id":"agent-project-context-session-p2","query":"从项目侧栏选择新会话草稿后，到发送第一条消息时，历史测试分别要求在什么时候创建服务端会话？"}

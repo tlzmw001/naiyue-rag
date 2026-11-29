@@ -1,5 +1,29 @@
 # 阶段 Spec
 
+## 从知识库 Agent Trace 增补评测数据集（本机接线）
+
+[Spec0075](0075-trace-to-evaluation-dataset.md) 定义离线收集、转题、人工与模型标注、审核入集、版本修订和试跑。
+
+## 分层评测与单次、多轮查证对照
+
+[Spec0074](0074-layered-evaluation-and-paired-agent-runs.md) 提供 30 道委托的执行顺序、5 张试点评审卡、固定检索子题的阶段评分和 Agent 配对实验合同。离线命令已在本机接线，评测复用独立工作区的已发布索引。
+
+## 首批评测数据集（详细实施稿）
+
+[Spec0073](0073-first-evaluation-dataset.md) 约定 30 道任务、固定检索子题、真实项目取样和按家族留出的验收方式。首批已从 Naiyue Test Agent 取出 8 个变更、16 道任务，来源和评审依据见[项目题集](../../examples/knowledge-tasks/v2/agent-project/README.md)。
+
+## SQLite Trace 归档与离线回放（详细实验设计）
+
+[Spec0069](0069-sqlite-trace-replay-experiments.md) 确定普通任务默认完整回放 7 天，列出候选快照、调用关联、容量与清理的六组验收。[Spec0070](0070-sqlite-trace-storage.md) 规定五张表、事件接线、回放和过期事务，并提供可执行的 SQLite 边界实验。首轮已在本机接线，公司 Linux 实测待做。
+
+## 第二片知识库 Agent（分步实现中）
+
+[Spec0068](0068-knowledge-agent-runtime.md) 记录 Agent/RAG 独立评测接口、四个读工具、单实例活跃委托及真实聊天模型验收。[Spec0071](0071-knowledge-agent-mcp.md) 记录 MCP 常驻入口、认证、查证、取消、Trace 关联和本机并发。[Spec0072](0072-git-knowledge-sync.md) 已在本机接通手动与按天同步、跨进程单任务受理、镜像增量、版本发布和中断恢复。公司 Linux 实测待做。
+
+## 知识查证任务、冷启动题集与评审约定（第一片仓库交付完成）
+
+[Spec0067](0067-knowledge-task-and-evaluation-contract.md) 已落地首批八题、材料与评审卡、六组验收对照及一次 Mac 固定检索评阅。公司私有材料待提供，可用仓库样本推进第二片。[首批任务](../../examples/knowledge-tasks/v1/tasks.jsonl) · [评审记录](../../examples/knowledge-tasks/v1/review.md)
+
 ## 模型效果测试与证据积累（A本机验证，B/C设计）
 
 [Spec0066](0066-retrieval-evaluation-workflow.md)：用户授权A及0.2.0发布，nyr eval run已实现/接线/本机验证（2474全量、1803正式、最终wheel安装2题通过）。先批量跑用户题集、保存同版本结果并人工评审；B证据积累和C离线评分仍为设计。首轮只记录线上最终证据阶段，上游完整候选诊断另片。用法见[评审说明](../evaluation.md)，真实资料质量另验，公开交付状态以0.2.0 Release为准。

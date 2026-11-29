@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import platform
 import signal
+import shutil
 import socket
 import subprocess
 import sys
@@ -45,6 +46,8 @@ def smoke(root,expected_version=None):
         assert result.returncode==0, result.stdout+result.stderr
         assert 'SYNTHETIC_MODEL_KEY' not in result.stdout+result.stderr
         return result.stdout
+    for action in ('scan', 'annotate', 'review', 'export'):
+        assert 'usage:' in run('eval', 'curate', action, '--help')
     assert 'chat' in run('--help') and run('--version').strip()=='nyr '+installed_version
     assert not (root/'.naiyue-rag').exists()
     init=subprocess.run([sys.executable,'-I','-c',
@@ -100,6 +103,64 @@ def smoke(root,expected_version=None):
         before=len(calls);repeat=json.loads(run('ingest','--expected-revision','1'))
         assert repeat['status']=='unchanged' and len(calls)==before
         listed=json.loads(run('documents'));assert len(listed['documents'])==2
+        sources=sorted(({key:item[key] for key in ('source_path','source_sha256')}
+                        for item in listed['documents']),key=lambda item:item['source_path'])
+        corpus=root/'offline-corpus.json'
+        corpus.write_text(json.dumps(dict(schema_version=1,corpus_ref='installed-smoke',sources=sources)))
+        eval_root=root/'isolated-evaluation'
+        shutil.copytree(config.parent,eval_root)
+        eval_config=eval_root/'config.yaml'
+        probes=root/'offline-probes.jsonl'
+        probes.write_text(json.dumps(dict(id='fixture',query='feature_x threshold'))+'\n')
+        offline_run=root/'offline-stages'
+        labels=root/'offline-labels'
+        scores=root/'offline-scores'
+        trace_script = """
+import asyncio, sys
+from naiyue_rag.core.application_settings import load_application_settings
+from naiyue_rag.storage.index_catalog import IndexCatalog
+from naiyue_rag.trace.writer import TraceWriter, payload
+settings = load_application_settings(sys.argv[1])
+active = IndexCatalog(settings.storage).read()
+async def record():
+    async with TraceWriter(settings.trace.path_at(settings.data_root), settings.trace) as writer:
+        task = writer.start("installed-curation", "feature_x", "threshold=0.5")
+        task.observe("snapshot", payloads=(payload("snapshot", dict(
+            bundle_id=active.version.bundle_id, revision=active.revision)),))
+        assert await task.finish("completed", {"answer": "threshold=0.5"}) == "complete"
+asyncio.run(record())
+"""
+        trace_result = subprocess.run(
+            [sys.executable, '-I', '-c', trace_script, str(eval_config)], cwd=root, env=environment,
+            capture_output=True, encoding='utf-8', timeout=30)
+        assert trace_result.returncode == 0, trace_result.stderr
+        batch = root/'curation-batch'
+        scanned = json.loads(run('eval','curate','scan','--config',str(eval_config),
+                                 '--task-id','installed-curation','--output',str(batch)))
+        assert scanned['results']['installed-curation']['status'] == 'ready'
+        draft = root/'curation-draft.json'
+        draft.write_text(json.dumps(dict(proposal_id='P1',kind='business_task',origin='observed',
+            family='installed-feature-x',evidence_refs=['E1'],draft={'id':'feature-x-task'},
+            rubric=dict(source_refs={'input':dict(role='attachment',path='input.md',lines=[1,1])},
+                        units=[dict(id='limit',criterion='Locate the threshold',basis='attachment',refs=['input'])]))),
+            encoding='utf-8')
+        run('eval','curate','annotate','--batch',str(batch),'--candidate','installed-curation','--draft',str(draft))
+        proposal, = json.loads(run('eval','curate','review','--batch',str(batch)))
+        run('eval','curate','review','--batch',str(batch),'--proposal','P1','--revision',proposal['revision_digest'],
+            '--decision','accept','--reviewer','smoke')
+        curated = root/'curated-version'
+        assert json.loads(run('eval','curate','export','--batch',str(batch),'--output',str(curated)))['added'] == 1
+        assert (curated/'scenarios.json').is_file()
+        before_eval=len(calls)
+        run('eval','stages','--config',str(eval_config),'--questions',str(probes),
+            '--corpus-manifest',str(corpus),'--output',str(offline_run))
+        assert len(calls)==before_eval+2
+        run('eval','evidence','--config',str(eval_config),'--runs',str(offline_run),'--output',str(labels))
+        run('eval','score','--run',str(offline_run),'--gold',str(labels/'gold.jsonl'),
+            '--k','1','--output',str(scores))
+        assert len(calls)==before_eval+2
+        assert json.loads((scores/'score.json').read_text())['rows']==[dict(id='fixture',state='pending')]
+
         # Query persists across a fresh service process; original source unavailable.
         source.rename(source.with_name('source-offline'))
         result=json.loads(run('query','feature_x threshold','--expected-revision','1'))
@@ -134,6 +195,12 @@ def smoke(root,expected_version=None):
                         with http_entered:assert http_entered.wait_for(lambda:blocked_http>=2,15)
                         status=wait_status(lambda s:s['executing']==2 and s['queued']==8)
                         assert status['draining']==0
+                        concurrent_eval=root/'offline-concurrent'
+                        run('eval','stages','--config',str(eval_config),'--questions',str(probes),
+                            '--corpus-manifest',str(corpus),'--output',str(concurrent_eval))
+                        continued=client.status()
+                        assert continued['executing']==2 and continued['queued']==8
+                        assert client.health()==health
                     finally:http_release.set()
                     assert all(job.result(30)['status']=='retrieved' for job in jobs)
                 # Closing a real TCP connection must cancel only its own retrieval handle.
@@ -212,7 +279,7 @@ def smoke(root,expected_version=None):
             'native_documents':2,'active_revision':3,'query_evidence':len(result['evidence']),
             'model_requests':len(calls),'real_vendor_requests':0,'weights_downloaded':False,
             'reopened_after_process_crash':True,'shared_retrieval_queries':10,'http_concurrent_queries':10,
-            'tcp_disconnect_cancelled':True,'cli_management_roundtrip':True,'evaluation_questions':2}))
+            'tcp_disconnect_cancelled':True,'cli_management_roundtrip':True,'evaluation_questions':2,'offline_index_reuse':True,'offline_during_online_load':True,'trace_to_dataset':True}))
     finally:
         http_release.set();disconnect_release.set()
         model_server.shutdown();worker.join();model_server.server_close()

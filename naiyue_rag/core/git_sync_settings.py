@@ -1,0 +1,44 @@
+"""Configuration for an optional Git-managed Markdown source."""
+from dataclasses import dataclass, asdict
+from datetime import timedelta
+from pathlib import PurePosixPath, PureWindowsPath
+import re
+
+from .application_paths import resolve_application_path
+
+
+@dataclass(frozen=True)
+class GitSyncSettings:
+    repository_path: str
+    remote: str
+    branch: str
+    source_directory: str
+    interval_days: int = 0
+
+    @classmethod
+    def from_dict(cls, raw, base):
+        settings = cls(**raw)
+        for value in (settings.remote, settings.branch, settings.source_directory):
+            if type(value) is not str or not value or any(ord(c) < 32 or ord(c) == 127 for c in value):
+                raise ValueError()
+        if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", settings.remote) is None:
+            raise ValueError()
+        branch = settings.branch
+        if (branch.startswith(("-", "/")) or branch.endswith(("/", ".")) or
+                any(c in branch for c in " ~^:?*[\\") or ".." in branch or "@{" in branch or
+                any(not part or part.startswith(".") or part.endswith(".lock") for part in branch.split("/"))):
+            raise ValueError()
+        raw_path = settings.source_directory
+        path = PurePosixPath(raw_path)
+        if (path.is_absolute() or PureWindowsPath(raw_path).drive or "\\" in raw_path or
+                ".." in path.parts or raw_path != path.as_posix()):
+            raise ValueError()
+        days = settings.interval_days
+        if type(days) is not int or days < 0:
+            raise ValueError()
+        timedelta(days=days)
+        return cls(resolve_application_path(settings.repository_path, base), settings.remote,
+                   branch, raw_path, days)
+
+    def to_dict(self):
+        return asdict(self)

@@ -8,6 +8,8 @@ FORMAL="""
 test_evaluation_inputs.py
 test_evaluation_run.py
 test_evaluation_cli.py
+test_layered_evaluation.py
+test_evaluation_curation.py
 test_application_runtime.py
 test_retrieval_scheduler.py
 test_retrieval_configuration.py
@@ -69,6 +71,12 @@ test_ingestion_pipeline.py
 test_ingestion_pipeline_wiring.py
 test_ingestion_types.py
 test_knowledge_preparation_wiring.py
+test_knowledge_access.py
+test_knowledge_agent_loop.py
+test_knowledge_mcp.py
+test_git_sync.py
+test_git_sync_ingestion.py
+test_sqlite_trace.py
 test_knowledge_reader.py
 test_knowledge_reader_wiring.py
 test_llm_reranker.py

@@ -18,6 +18,8 @@ from .hybrid_settings import HybridSettings
 from .rerank_settings import RerankSettings
 from .evidence_settings import EvidenceSettings
 from .retrieval_settings import RetrievalSettings
+from .trace_settings import TraceSettings
+from .git_sync_settings import GitSyncSettings
 
 LOGGER=logging.getLogger(__name__)
 
@@ -113,17 +115,23 @@ class ApplicationSettings:
     rerank:RerankSelection
     evidence:EvidenceSettings
     retrieval:RetrievalSettings=field(default_factory=RetrievalSettings)
+    trace:TraceSettings=field(default_factory=TraceSettings)
+    git_sync:GitSyncSettings|None=None
 
     def to_dict(self):
-        return dict(config_version=1,paths=dict(data_root=self.data_root,knowledge_base_root=self.knowledge_base_root),
+        result=dict(config_version=1,paths=dict(data_root=self.data_root,knowledge_base_root=self.knowledge_base_root),
             models_file=self.models_file,**{name:getattr(self,name).to_dict() for name in
-            ('service','ingestion','encoding','sparse','storage','chroma','bm25','hybrid','rerank','evidence','retrieval')})
+            ('service','ingestion','encoding','sparse','storage','chroma','bm25','hybrid','rerank','evidence','retrieval','trace')})
+        if self.git_sync is not None:result['git_sync']=self.git_sync.to_dict()
+        return result
 
 
 def _assemble(source,raw):
     if type(raw) is not dict:raise ValueError()
     raw=dict(raw)
     retrieval=RetrievalSettings.from_dict(raw.pop('retrieval',RetrievalSettings().to_dict()))
+    trace=TraceSettings(**raw.pop('trace',{}))
+    git_sync=GitSyncSettings.from_dict(raw.pop('git_sync'),source.parent) if 'git_sync' in raw else None
     fields={'config_version','paths','models_file','service','ingestion','encoding','sparse','storage','chroma','bm25','hybrid','rerank','evidence'}
     raw=_exact(raw,fields)
     if type(raw['config_version']) is not int or raw['config_version']!=1:raise ValueError()
@@ -147,7 +155,7 @@ def _assemble(source,raw):
         SparseEncodingSettings.from_dict(sparse),StorageSettings.from_dict(storage),
         ChromaSettings.from_dict(raw['chroma']),BM25Settings.from_dict(raw['bm25']),
         HybridSettings.from_dict(raw['hybrid']),RerankSelection(backend,model,RerankSettings(enabled=backend!='none',**rerank)),
-        EvidenceSettings.from_dict(raw['evidence']),retrieval)
+        EvidenceSettings.from_dict(raw['evidence']),retrieval,trace,git_sync)
 
 
 def load_application_settings(config_path=None):

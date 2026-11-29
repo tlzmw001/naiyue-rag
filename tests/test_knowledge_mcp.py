@@ -1,0 +1,242 @@
+import asyncio
+from contextlib import AsyncExitStack, asynccontextmanager
+import json
+import socket
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx2
+from mcp.client.client import Client
+from mcp.client.streamable_http import streamable_http_client
+import pytest
+from starlette.testclient import TestClient
+import uvicorn
+
+from naiyue_rag.agent.mcp import RESULT_BUDGET, _answer, _wire_size, create_mcp_app
+from naiyue_rag.agent.runtime import InvalidToolResponse
+
+
+TOKEN = "syntheticMcpToken_" + "a" * 24
+
+
+class Agent:
+    def __init__(self):
+        self.inputs = {}
+
+    def submit(self, question, **options):
+        self.inputs = options
+
+        async def answer():
+            if question == "timed-out":
+                raise TimeoutError
+            if question == "invalid-tool-response":
+                raise InvalidToolResponse(InvalidToolResponse.code)
+            return {"task_id": "fixture-task", "revision": 1, "answer": question,
+                    "sources": [], "archive_status": "pending"}
+        return SimpleNamespace(task_id="fixture-task", result=answer)
+
+    def cancel(self, task_id):
+        raise AssertionError("a completed request should already be removed")
+
+
+def test_mcp_rejects_unauthenticated_requests_and_associates_trace():
+    agent = Agent()
+
+    @asynccontextmanager
+    async def open_host():
+        yield agent, "disabled"
+
+    app = create_mcp_app(open_host, token=TOKEN, max_request_bytes=65536)
+    headers = {"Authorization": "Bearer " + TOKEN, "Accept": "application/json,text/event-stream",
+               "Content-Type": "application/json"}
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        message = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        assert client.post("/mcp", json=message).status_code == 401
+        assert client.post("/mcp", json=message, headers=headers | {"Host": "external.test"}).status_code == 403
+        assert client.post("/mcp", json=message, headers=headers | {"Origin": "http://other"}).status_code == 403
+        assert client.post("/mcp", content=b" " * 65537, headers=headers).status_code == 413
+        ok = client.post("/mcp", json=message, headers=headers)
+        assert "investigate_knowledge" in ok.text
+        message.update(method="tools/call", params={"name": "investigate_knowledge", "arguments": {
+            "question": "TC-05", "attachment": "当前需求", "expected_revision": 1,
+            "timeout_seconds": 2.5, "request_id": "ee8fd4c2-15b2-461f-9417-28510daf1143",
+        }})
+        ok = client.post("/mcp", json=message, headers=headers)
+        assert "fixture-task" in ok.text
+        assert agent.inputs == {"attachment": "当前需求", "expected_revision": 1, "timeout_seconds": 2.5,
+                                "upstream_call_id": message["params"]["arguments"]["request_id"]}
+        message["params"]["arguments"]["question"] = "timed-out"
+        assert "agent_timeout" in client.post("/mcp", json=message, headers=headers).text
+        message["params"]["arguments"]["question"] = "invalid-tool-response"
+        reply = client.post("/mcp", json=message, headers=headers)
+        frame = next(line.removeprefix("data: ") for line in reply.text.splitlines()
+                     if line.startswith("data: "))
+        response = json.loads(frame)["result"]
+        assert response["isError"] and response["content"][0]["text"] == "agent_invalid_tool_response"
+
+
+def test_mcp_result_keeps_source_order_and_bounds_serialized_size():
+    sources = [{"id": index, "text": "证据" * 3000} for index in range(10)]
+    result = _answer({"task_id": "task", "revision": 1, "answer": "结论", "sources": sources}, "request", "pending")
+    output = result.structured_content
+    assert output["sources"] == sources[:3]
+    assert output["source_count"] == 10 and output["sources_truncated"]
+    assert _wire_size(output) <= RESULT_BUDGET
+
+
+class ConcurrentAgent:
+    def __init__(self):
+        self.tasks = {}
+        self.entered = asyncio.Event()
+        self.exited = asyncio.Event()
+        self.admitted = asyncio.Event()
+        self.release = asyncio.Event()
+        self.regular_count = 0
+        self.lifecycles = []
+
+    @asynccontextmanager
+    async def open(self):
+        self.lifecycles.append("open")
+        yield self, "pending"
+        self.lifecycles.append("closed")
+
+    def submit(self, question, *, upstream_call_id, **options):
+        async def answer():
+            if question == "blocked":
+                self.entered.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    self.exited.set()
+            elif question.isdecimal():
+                self.regular_count += 1
+                if self.regular_count == 29:
+                    self.admitted.set()
+                await self.release.wait()
+            return {"task_id": upstream_call_id, "revision": 1, "answer": question, "sources": []}
+
+        task = asyncio.create_task(answer())
+        self.tasks[upstream_call_id] = task
+        task.add_done_callback(lambda _: self.tasks.pop(upstream_call_id))
+        return SimpleNamespace(task_id=upstream_call_id, result=lambda: task)
+
+    def cancel(self, task_id):
+        task = self.tasks.get(task_id)
+        return task is not None and task.cancel()
+
+
+@asynccontextmanager
+async def serve(app):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="on", ws="none"))
+        running = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            async with asyncio.timeout(10):
+                while not server.started:
+                    await asyncio.sleep(0.01)
+            yield f"http://127.0.0.1:{sock.getsockname()[1]}/mcp"
+        finally:
+            server.should_exit = True
+            await asyncio.wait_for(running, 10)
+
+
+@asynccontextmanager
+async def connect(url, *, token=TOKEN):
+    async with httpx2.AsyncClient(headers={"Authorization": "Bearer " + token}, trust_env=False) as http:
+        async with Client(streamable_http_client(url, http_client=http), read_timeout_seconds=10) as client:
+            yield client
+
+
+async def exercise_mcp_concurrency():
+    agent = ConcurrentAgent()
+    app = create_mcp_app(agent.open, token=TOKEN, max_request_bytes=65536)
+    async with serve(app) as url, AsyncExitStack() as stack:
+        clients = [await stack.enter_async_context(connect(url)) for _ in range(20)]
+        key = str(uuid4())
+        pending = asyncio.create_task(clients[0].call_tool("investigate_knowledge", {
+            "question": "blocked", "request_id": key,
+        }))
+        try:
+            await asyncio.wait_for(agent.entered.wait(), 10)
+            calls = asyncio.gather(*[
+                clients[1 + index % 19].call_tool("investigate_knowledge", {"question": str(index)})
+                for index in range(29)
+            ])
+            try:
+                await asyncio.wait_for(agent.admitted.wait(), 10)
+                assert len(agent.tasks) == 30 and not pending.done()
+            finally:
+                agent.release.set()
+                regular = await calls
+            assert [result.structured_content["answer"] for result in regular] == [str(i) for i in range(29)]
+            assert len({result.structured_content["request_id"] for result in regular}) == 29
+            duplicate = await clients[1].call_tool("investigate_knowledge", {"question": "duplicate", "request_id": key})
+            assert duplicate.is_error and duplicate.content[0].text == "agent_request_in_use"
+            cancelled = await clients[1].call_tool("cancel_knowledge_task", {"request_id": key})
+            assert cancelled.structured_content == {"cancelled": True}
+            result = await pending
+            assert result.is_error and result.content[0].text == "agent_cancelled"
+            await asyncio.wait_for(agent.exited.wait(), 10)
+            finished = await clients[1].call_tool("cancel_knowledge_task", {"request_id": key})
+            assert finished.structured_content == {"cancelled": False}
+        finally:
+            if not pending.done():
+                agent.cancel(key)
+                await asyncio.gather(pending, return_exceptions=True)
+    assert agent.lifecycles == ["open", "closed"]
+
+
+async def exercise_mcp_disconnect():
+    agent = ConcurrentAgent()
+    app = create_mcp_app(agent.open, token=TOKEN, max_request_bytes=65536)
+    async with serve(app) as url, connect(url) as healthy:
+        async with connect(url) as departing:
+            pending = asyncio.create_task(departing.call_tool("investigate_knowledge", {"question": "blocked"}))
+            await asyncio.wait_for(agent.entered.wait(), 10)
+            pending.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+        try:
+            await asyncio.wait_for(agent.exited.wait(), 5)
+            result = await healthy.call_tool("investigate_knowledge", {"question": "after-disconnect"})
+            assert result.structured_content["answer"] == "after-disconnect"
+        finally:
+            for key in list(agent.tasks):
+                agent.cancel(key)
+
+
+def test_mcp_supports_twenty_clients_and_thirty_calls():
+    asyncio.run(exercise_mcp_concurrency())
+
+
+def test_mcp_disconnect_releases_only_the_affected_request():
+    asyncio.run(exercise_mcp_disconnect())
+
+
+def test_mcp_sync_requires_management_credential(tmp_path):
+    import json
+    from naiyue_rag.serving.git_sync import GitSync
+
+    sync_token = "syntheticSyncToken_" + "b" * 24
+
+    @asynccontextmanager
+    async def open_host():
+        with GitSync(tmp_path, lambda job: {"outcome": "unchanged"}, lambda: None, identity="test") as sync:
+            yield Agent(), "disabled", sync
+
+    app = create_mcp_app(open_host, token=TOKEN, max_request_bytes=65536, sync_token=sync_token)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        def call(token, arguments):
+            headers = {"Authorization": "Bearer " + token, "Accept": "application/json,text/event-stream"}
+            reply = client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 1,
+                "method": "tools/call", "params": {"name": "sync_knowledge", "arguments": arguments}})
+            return json.loads(next(line[6:] for line in reply.text.splitlines() if line.startswith("data: ")))["result"]
+
+        denied = call(TOKEN, {})
+        assert denied["isError"] and denied["content"][0]["text"] == "sync_forbidden"
+        started = call(sync_token, {})["structuredContent"]
+        assert started["disposition"] == "started"
+        assert call(TOKEN, {"job_id": started["job_id"]})["isError"]
+        status = call(sync_token, {"job_id": started["job_id"]})["structuredContent"]
+        assert status["disposition"] == "status" and status["job_id"] == started["job_id"]

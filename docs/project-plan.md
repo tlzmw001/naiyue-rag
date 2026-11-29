@@ -1,5 +1,9 @@
 # 项目计划（讨论稿）
 
+当前已接入[分层评测与单次/多轮对照 Spec0074](specs/0074-layered-evaluation-and-paired-agent-runs.md)。30 道委托及 12 道固定检索子题按开发、公共参考、诊断、项目留出编排，先做同次检索观察及离线评分，再用同一首轮证据评 Agent 补查对交付的影响。公司 Linux 验收按用户安排单列。
+
+2026-11-28：[知识库 Agent](specs/0068-knowledge-agent-runtime.md)、[SQLite Trace](specs/0070-sqlite-trace-storage.md)、[MCP 查证入口](specs/0071-knowledge-agent-mcp.md)与[Git 同步](specs/0072-git-knowledge-sync.md)已接线并完成本机专项验收。下一项为公司 Linux 的真实资料、模型、端到端与负载验收。下方保留 0.2.0 的历史交付记录。
+
 2026-10-29：0.2.0本机门禁通过（2474全量、1803正式，最终wheel安装2题评测/10并发/取消和管理闭环），Spec0066 A可交付；新版本同时包含此前版本缓存和共享检索。依用户授权进入提交/push→同提交三平台CI→v0.2.0→公开PyPI及模型附件验证；B/C未实施，Linux真实质量由用户回传。实时发布完成状态以GitHub Release及公开安装为准。
 
 2026-10-28实施中：Spec0066 A已按授权进入0.2.0交付，提供nyr eval run的题集执行/人工报告；自动证据整理及指标为后续B/C。新版本同时包含0059缓存、0060–0065共享检索和CLI适配。当前进行完整测试、构建/安装及发布审查，尚未新发布；原模型文件不变，用户配置/知识库不改。

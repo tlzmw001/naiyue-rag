@@ -4,6 +4,8 @@ from contextvars import ContextVar
 import threading
 import time
 
+from ..core.candidate_trace import candidate_sink, stage_observer
+
 _CURRENT = ContextVar('nyr_retrieval_control', default=None)
 
 
@@ -21,6 +23,8 @@ class RequestControl:
     def __init__(self, deadline):
         self.deadline = deadline
         self.cancelled = threading.Event()
+        self._candidate_sink = candidate_sink.get()
+        self._stage_observer = stage_observer.get()
 
     def check(self):
         if time.monotonic() >= self.deadline:
@@ -31,10 +35,14 @@ class RequestControl:
     @contextmanager
     def use(self):
         token = _CURRENT.set(self)
+        sink_token = candidate_sink.set(self._candidate_sink)
+        stage_token = stage_observer.set(self._stage_observer)
         try:
             self.check()
             yield
         finally:
+            stage_observer.reset(stage_token)
+            candidate_sink.reset(sink_token)
             _CURRENT.reset(token)
 
 

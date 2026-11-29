@@ -1,12 +1,12 @@
 # 批量检索与人工评审
 
-0.2.0提供`nyr eval run`：用同一份题集测试不同模型/参数，把真实返回证据保存下来供人工判断。
+`nyr eval run`：用同一份题集测试不同模型/参数，把真实返回证据保存下来供人工判断。
 当前不自动判断业务正确性，不自动生成标准答案；证据集整理与Recall@K等离线评分为Spec0066后续B/C片，尚无对应命令。
 
 ## 1. 安装及启动
 
 ```sh
-python -m pip install --upgrade naiyue-rag==0.2.0
+python -m pip install --upgrade naiyue-rag==0.3.0
 nyr --version
 nyr --config /absolute/path/config.yaml
 ```
@@ -17,6 +17,8 @@ nyr --config /absolute/path/config.yaml
 每个服务实例只使用其配置的一组模型；同时开多个实例时使用不同端口。
 
 ## 2. 准备题集
+
+首批冻结语料、试点金标和 Linux 操作说明见 [v0.3.0 的评测附件](https://github.com/tlzmw001/naiyue-rag/releases/tag/v0.3.0)。解压到服务知识库之外。
 
 保存UTF-8文本`questions.jsonl`，每行一个JSON对象；每题只需`id`和`query`。
 id用字母/数字/下划线/短横线，1–64字符，整份文件不能重复；query为你自己的非空问题。
@@ -82,3 +84,48 @@ JSON证据rank保留重排前装配位置，预算排除后可能不连续；人
 以后自动评分会使用实际保存阶段和K，不从最终Top5推算上游Recall@20。
 人工核对参考证据时保留来源版本、原文和必要条件，可接受不同但等价的出处；未标注不等于无关。
 当前源码、测试和本机安装证明功能可执行，公司Linux真实材料/模型质量需要你实际运行后判断。
+
+## 独立离线评测（Spec0074）
+
+`nyr eval stages` 和 `nyr eval pair` 在命令进程内使用指定工作区的已发布索引。准备新版资料和发布索引仍由已有摄取入口负责。请把评测配置放在独立工作区，确保 `paths.data_root`、索引、缓存和 Trace 路径都指向该工作区。历史资料清单、Embedding 空间和切分配置匹配后才会发题。评测过程中版本变化会使该批次不可用于对比。
+
+下面的例子用仓库里的试点场景。先通过 `prepare` 生成 `corpus.json`、`knowledge/` 和附件。选用已有的同版本评测索引。若缺少该索引，用现有摄取流程单独准备后，再运行下面的检索和配对命令。每个 `--output` 指向一个新目录。开启 Trace 时，`$PAIR` 放在 `$EVAL_CONFIG` 所在工作区内。评测输出自动带目录标记，本地摄取和 Git 同步遇到标记会跳过这些产物。用 `prepare` 的材料构建评测索引时，显式把 `$MATERIALS/knowledge` 设为该评测工作区的知识源。移动评测产物时保留目录标记。后续从 Trace 整理的题目、金标和答案进入独立评测数据集。
+
+```sh
+nyr eval prepare --scenarios "$SCENARIOS" --corpus-ref agent-context-utilization-base \
+  --source-root "$TEST_AGENT_REPO" --output "$MATERIALS"
+nyr eval stages --config "$EVAL_CONFIG" --questions "$PROBES" \
+  --corpus-manifest "$MATERIALS/corpus.json" --output "$STAGES"
+nyr eval evidence --config "$EVAL_CONFIG" --runs "$STAGES" --output "$LABELS"
+nyr eval score --run "$STAGES" --gold "$LABELS/gold.jsonl" --k 1 3 5 --output "$SCORES"
+nyr eval pair --config "$EVAL_CONFIG" --scenarios "$SCENARIOS" \
+  --task agent-context-utilization-q2 --corpus-manifest "$MATERIALS/corpus.json" \
+  --chat-model "$CHAT_ID" --output "$PAIR"
+nyr eval review --runs "$PAIR" --rubric "$RUBRIC" --output "$BLIND"
+nyr eval report --runs "$PAIR" --reviews "$BLIND" --scores "$SCORES" --output "$REPORT"
+```
+
+`evidence` 生成待审金标。评审者从 `source-snapshots/` 核对引文及区间，再补写 `required_units`，把审核通过的条目标为 `reviewed`。分级排序另用 `qrels.jsonl`，每行保存 `id`、候选清单中的 `candidate_id` 和人工确认的 `grade`。候选池评齐后才计算 nDCG，覆盖指标可独立评分。可重复用同一批结果评分，每轮输出单独保存。旧版 `score.json` 缺少配置和版本身份时，用保存的原始检索记录重新执行 `score` 即可。
+
+配对评审者只需拿到 `blind.jsonl`、`faithfulness.jsonl` 和 `ratings.jsonl`。完成后回收填写过的 `ratings.jsonl`。`mapping.json` 由运行者保管。判项 `verdict` 可填 `correct`、`omitted`、`wrong` 或 `unjudgeable`，空缺保留 `pending`。填写 `quality` 行中的严重错误判定后，报告才会给出完整业务结论。真实模型推理仍使用选定后端。评分、盲评准备及汇总只读本地产物。
+
+## 从 Trace 增补评测题
+
+将评测工作区与团队知识库、线上数据目录分开。下面的批次和版本目录均位于评测工作区。
+
+```sh
+nyr eval curate scan --config "$ONLINE_CONFIG" --task-id "$TASK_ID" --output "$BATCH"
+nyr eval curate annotate --batch "$BATCH" --candidate "$TASK_ID" --draft "$DRAFT_JSON"
+nyr eval curate review --batch "$BATCH"
+nyr eval curate review --batch "$BATCH" --proposal "$PROPOSAL" --revision "$REVISION" \
+  --decision accept --reviewer "$REVIEWER"
+nyr eval curate export --batch "$BATCH" --baseline "$BASELINE_SCENARIOS" --output "$VERSION"
+```
+
+窗口采集用 `--from`、`--to`、`--seed`，可选 `--normal` 和 `--interesting` 控制两组数量。使用原配置和原输出路径加 `--resume` 补采。导入 `--archive` 时与显式线上数据库中的同任务归档校验摘要。无法确认来源的导出进入诊断区。默认 Trace 留存 7 天，及时采集可在到期后继续审核。
+
+草稿可为一个提案，也可传含 `proposals` 数组的 JSON。提案标明 `proposal_id`、`kind`、`origin`、`family`、`evidence_refs`，并交付 `draft` 与业务 `rubric` 或检索 `gold`。观察型检索题用 `search_event_id` 还原真实搜索。模型辅助用 `--config`、`--model` 替换 `--draft`，选择获准接收所选材料的模型。模型草稿和人工草稿走同一审核入口。提案格式见 [Spec0075](specs/0075-trace-to-evaluation-dataset.md)。
+
+版本目录内有 `scenarios.json`、`rubric.jsonl`、`corpora/<corpus_ref>/corpus.json`，以及按语料划分的关联或独立检索题和金标。版本化输入、语料清单与同目录金标使用匹配的版本。首版之后通过 `--previous` 继承旧版。同一个批次可接受多个提案。独立安装时可用 `--baseline` 指定冷启动场景文件，方便检测重复 ID 和留出家族冲突。
+
+试跑使用已发布的隔离索引。需要为实验准备缺少的索引时，可将指定版本内的语料正文复制到单独的实验摄取根，由既有摄取流程处理。版本目录具备评测标记，整个题集和报告始终留在摄取范围之外。

@@ -159,3 +159,18 @@ def test_preparation_failure_without_trace_keeps_original_stage_and_usage(job,na
     with pytest.raises(QueryJobError) as caught:app.search(QUERY)
     assert caught.value is original and caught.value.stage=='embedding'
     assert caught.value.encoding_report.to_dict()==ready.encoding.report.to_dict()
+
+
+def test_trace_embedding_input_matches_query_sent_to_dense_encoder(job, native_query):
+    from naiyue_rag.core.candidate_trace import stage_observer
+
+    pipeline, _, _, dense, _ = job
+    observations = {}
+    token = stage_observer.set(lambda stage, state, data, hits: observations.update({stage: data}))
+    try:
+        result = searcher(pipeline).search(QUERY, expected_revision=1)
+    finally:
+        stage_observer.reset(token)
+    encoded = result.prepared.encoding.input
+    assert encoded.embedding_text != encoded.retrieval_text
+    assert observations["query_prepared"]["content"]["embedding_input"] == dense.calls[0][0][0]["embedding_text"]

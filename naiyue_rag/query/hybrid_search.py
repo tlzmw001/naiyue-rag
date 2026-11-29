@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 import logging
 import time
+from ..core.candidate_trace import observe_stage, stage_observer
 from ..core.hybrid_settings import HybridSettings
 from ..core.sparse_query_settings import SparseQuerySettings
 from ..core.hybrid_results import HybridResult
@@ -32,16 +33,34 @@ class HybridSearch:
         try:
             checkpoint()
             result=DenseRetriever(self.pipeline.manager).retrieve(prepared,top_k=cfg.dense_top_k)
-            return result,(time.monotonic()-start)*1000,None
-        except Exception as error:return None,(time.monotonic()-start)*1000,error
+            elapsed=(time.monotonic()-start)*1000
+            if stage_observer.get() is not None:
+                observe_stage("dense", state="ok" if result.hits else "empty",
+                    data=dict(top_k=cfg.dense_top_k, elapsed_ms=elapsed, eligible_count=len(prepared.chunk_ids)),
+                    hits=tuple((h.chunk, dict(kind="chroma_cosine_affine_v1", distance=h.distance, score=h.score), None) for h in result.hits))
+            return result,elapsed,None
+        except Exception as error:
+            elapsed=(time.monotonic()-start)*1000
+            observe_stage("dense", state="cancelled" if getattr(error, "code", None) == "retrieval_cancelled" else "failed",
+                          data=dict(error=getattr(error, "code", type(error).__name__), elapsed_ms=elapsed))
+            return None,elapsed,error
 
     def _sparse(self,prepared,cfg):
         start=time.monotonic()
         try:
             checkpoint()
             result=SparseRetriever(self.pipeline.manager,SparseQuerySettings(cfg.sparse_top_k,cfg.bm25_statistics_scope)).retrieve(prepared)
-            return result,(time.monotonic()-start)*1000,None
-        except Exception as error:return None,(time.monotonic()-start)*1000,error
+            elapsed=(time.monotonic()-start)*1000
+            if stage_observer.get() is not None:
+                observe_stage("sparse", state="ok" if result.hits else "empty",
+                    data=dict(top_k=cfg.sparse_top_k, elapsed_ms=elapsed, eligible_count=len(prepared.chunk_ids)),
+                    hits=tuple((h.chunk, dict(kind="bm25s_lucene_" + cfg.bm25_statistics_scope + "_v1", score=h.score), None) for h in result.hits))
+            return result,elapsed,None
+        except Exception as error:
+            elapsed=(time.monotonic()-start)*1000
+            observe_stage("sparse", state="cancelled" if getattr(error, "code", None) == "retrieval_cancelled" else "failed",
+                          data=dict(error=getattr(error, "code", type(error).__name__), elapsed_ms=elapsed))
+            return None,elapsed,error
 
     def _record(self,context,stage,data,elapsed):
         try:context.record_stage(stage,data,elapsed_ms=elapsed)
@@ -59,6 +78,13 @@ class HybridSearch:
                     exclude_document_ids=exclude_document_ids,expected_revision=expected_revision)
             except QueryJobError as error:
                 preparation_error=error;raise
+            if stage_observer.get() is not None:
+                encoded=prepared.encoding
+                observe_stage("query_prepared", data=dict(retrieval_trace_id=context.trace_id,
+                    status=prepared.status, active=prepared.active.to_dict() if prepared.active else None,
+                    content=dict(documents=prepared.document_ids,
+                                 embedding_input=encoded.input.embedding_text if encoded else None,
+                                 terms=encoded.query_terms if encoded else None)))
             active=prepared.active;report=None if prepared.encoding is None else prepared.encoding.report
             for old in prepared.trace_report['stages']:
                 stage=old['stage'];self._record(context,stage,old['data'],old['elapsed_ms'])
@@ -83,6 +109,12 @@ class HybridSearch:
             hits=RRFFusion(cfg.rrf_k).fuse(dense,sparse,top_k=cfg.fusion_top_k)
             self._record(context,stage,dict(union_count=len({h.chunk.id for h in dense.hits+sparse.hits}),candidate_count=len(hits)),
                          (time.monotonic()-start)*1000)
+            if stage_observer.get() is not None:
+                observe_stage("fusion", state="ok" if hits else "empty",
+                    data=dict(top_k=cfg.fusion_top_k, rrf_k=cfg.rrf_k,
+                              elapsed_ms=(time.monotonic()-start)*1000),
+                    hits=tuple((h.chunk, dict(kind="rrf", score=h.score, dense_rank=h.dense_rank,
+                                             sparse_rank=h.sparse_rank), None) for h in hits))
             trace=self.pipeline._finish(context,stage)
             result=HybridResult(prepared,cfg,dense.hits,sparse.hits,hits,trace)
             try:_json_bytes(result.to_dict(),self.pipeline.storage_settings.max_bundle_bytes,newline=False)

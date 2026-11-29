@@ -1,0 +1,708 @@
+{
+  "schema_version": 1,
+  "repository": "naiyue-test-agent",
+  "families": [
+    {
+      "id": "agent-context-utilization",
+      "title": "运行中上下文占用的来源与切换隔离",
+      "split": "dev",
+      "corpus_ref": "agent-context-utilization-base",
+      "attachment_ref": "agent-context-utilization-change",
+      "base": "e95fc11128962d2284f9270424ac60190b2e5bce",
+      "change": "e492a5e68247030ec8ed63460164f9922af1d982",
+      "attachment": {
+        "path": "docs/specs/143bn-context-wait-and-utilization.md",
+        "start": 1,
+        "end": 7,
+        "sha256": "cfa2a222a8b62bd10f4c108cbc8ba6dae5bc8c9e2df435d76111e56d2e261926",
+        "excerpt_sha256": "bd125a039bd196ee1b511850f93d22f5c65e553195a89dc413d25eb85149a06e"
+      },
+      "corpus": [
+        {
+          "path": "docs/specs/096-context-inspector.md",
+          "output": "docs/specs/096-context-inspector.md",
+          "sha256": "02cf513b8f43df5845bde5a6a42036600f12f5d546ac109e197db0f58a4e1b16"
+        },
+        {
+          "path": "tests/test_context_inspector.py",
+          "output": "tests/test_context_inspector.py.md",
+          "sha256": "9529faf035ff136894b9081c74c7cf6b0713711caaf67d0496e841bbc7f6c5ff"
+        },
+        {
+          "path": "frontend/src/context-inspector.test.tsx",
+          "output": "frontend/src/context-inspector.test.tsx.md",
+          "sha256": "fe0b7481fa4dc71a6fe67526d7fed50f637f13e50a5868fb1824a2abef19de91"
+        },
+        {
+          "path": "docs/specs/049-model-context-limits.md",
+          "output": "docs/specs/049-model-context-limits.md",
+          "sha256": "8de49a4cb4e0848027b467f5c7a5b56e22d2ab35a00c53aa769823f7bcfa170a"
+        },
+        {
+          "path": "docs/specs/067-context-operation-events.md",
+          "output": "docs/specs/067-context-operation-events.md",
+          "sha256": "a4bbdf8de64e85ee023bebb65a09567ed9f3569a512350a7da38ba0c767eb6fe"
+        },
+        {
+          "path": "docs/specs/118-request-preparation-and-context-budget.md",
+          "output": "docs/specs/118-request-preparation-and-context-budget.md",
+          "sha256": "80e9d9731ccb7b04af35eb8ed066859689784db983fac4c850abd90aa912bf13"
+        },
+        {
+          "path": "docs/specs/027-workspace-read-tool.md",
+          "output": "docs/specs/027-workspace-read-tool.md",
+          "sha256": "5b41168476edb677476be2a31c36ae7cb6e56dd1b584158f0e5be12194488e01"
+        }
+      ],
+      "history_anchors": [
+        {
+          "path": "docs/specs/096-context-inspector.md",
+          "start": 15,
+          "end": 23,
+          "sha256": "02cf513b8f43df5845bde5a6a42036600f12f5d546ac109e197db0f58a4e1b16",
+          "excerpt_sha256": "46956549c0c264b6eea1e06b91b1bd81d9406b5d86511afaf9ce6541602baff6"
+        },
+        {
+          "path": "tests/test_context_inspector.py",
+          "start": 76,
+          "end": 104,
+          "sha256": "9529faf035ff136894b9081c74c7cf6b0713711caaf67d0496e841bbc7f6c5ff",
+          "excerpt_sha256": "5ef970c7309ce496810eb88b566b22bd81c58f2864a345c5d60a2186f0f09c97"
+        },
+        {
+          "path": "frontend/src/context-inspector.test.tsx",
+          "start": 75,
+          "end": 92,
+          "sha256": "fe0b7481fa4dc71a6fe67526d7fed50f637f13e50a5868fb1824a2abef19de91",
+          "excerpt_sha256": "78a48014e9bdc45495e4d58b1d3e22f318c6ebb3895eb8d530d961f91a0f9554"
+        }
+      ],
+      "review_only_anchors": [
+        {
+          "path": "frontend/src/context-inspector.test.tsx",
+          "start": 222,
+          "end": 243,
+          "sha256": "9f6d4cadab9344e20669aa9de44efd4e6bbd63dcfe50a4681033d6fe1ca26f3b",
+          "excerpt_sha256": "7bea060d11f201532ac3c12262caf044ea3be50b11e4e1e8044d1f19eb3b1cd9"
+        }
+      ]
+    },
+    {
+      "id": "agent-wiki-scope-proof",
+      "title": "Wiki 记忆写入时项目与个人范围证据的不同处理",
+      "split": "dev",
+      "corpus_ref": "agent-wiki-scope-proof-base",
+      "attachment_ref": "agent-wiki-scope-proof-change",
+      "base": "479a6fe53c0802ee997c41d0ab380c1d94c6c866",
+      "change": "493bb43f1e77852e10c932b68176d4f0c2ab0f88",
+      "attachment": {
+        "path": "docs/specs/143bo-02-wiki-tools-and-scope.md",
+        "start": 39,
+        "end": 39,
+        "sha256": "2501241afb43808c41f5b6c6e8bf4fa5f703a465f6a87c26cc782d40cbcd227c",
+        "excerpt_sha256": "f9062410a7d6a31ef900f0a9fa34de8226e07856007df1646e08598c5b85d1cf"
+      },
+      "corpus": [
+        {
+          "path": "docs/specs/143bo-02-wiki-tools-and-scope.md",
+          "output": "docs/specs/143bo-02-wiki-tools-and-scope.md",
+          "sha256": "4617bd382a43be46e43b0e4d699e6d31bc5c4a12b222107aa14934f07a4e7275"
+        },
+        {
+          "path": "tests/test_memory_wiki_action_contract.py",
+          "output": "tests/test_memory_wiki_action_contract.py.md",
+          "sha256": "b01d9788a5b73b9100475e2896766bf531b48876b3cd071c92d2567a1233c607"
+        },
+        {
+          "path": "docs/specs/127-02-memory-readonly.md",
+          "output": "docs/specs/127-02-memory-readonly.md",
+          "sha256": "d246f34a149d15a1020434b1ff00d02fb9f3c156c6c5c2be67fbb7e8ccd04663"
+        },
+        {
+          "path": "docs/specs/127-03-memory-lifecycle.md",
+          "output": "docs/specs/127-03-memory-lifecycle.md",
+          "sha256": "6253db40b6793db9b39f7221971a3f2486076fa575565750fa88314b979616a0"
+        },
+        {
+          "path": "docs/specs/127-07-memory-model-contract.md",
+          "output": "docs/specs/127-07-memory-model-contract.md",
+          "sha256": "5eefb5df6110fe62b6bda3954a955b94dc27b8ff069b50a49f367517219e4809"
+        },
+        {
+          "path": "docs/specs/027-workspace-read-tool.md",
+          "output": "docs/specs/027-workspace-read-tool.md",
+          "sha256": "5b41168476edb677476be2a31c36ae7cb6e56dd1b584158f0e5be12194488e01"
+        }
+      ],
+      "history_anchors": [
+        {
+          "path": "docs/specs/143bo-02-wiki-tools-and-scope.md",
+          "start": 33,
+          "end": 37,
+          "sha256": "4617bd382a43be46e43b0e4d699e6d31bc5c4a12b222107aa14934f07a4e7275",
+          "excerpt_sha256": "94d1d41087551ba78d2a58442715e873206de6f8f4398cbcee2cf1abe483a176"
+        },
+        {
+          "path": "tests/test_memory_wiki_action_contract.py",
+          "start": 31,
+          "end": 40,
+          "sha256": "b01d9788a5b73b9100475e2896766bf531b48876b3cd071c92d2567a1233c607",
+          "excerpt_sha256": "02711c49645298c2c0ef27214df4015b52ac8a5cf3467dcc0f017379c3058c2a"
+        }
+      ],
+      "review_only_anchors": [
+        {
+          "path": "tests/test_memory_wiki_action_contract.py",
+          "start": 31,
+          "end": 41,
+          "sha256": "4fd4d3ccb5fba0ab9b4872330bb98da8807df5f6adade3e9a75eb2fe7081563f",
+          "excerpt_sha256": "9c8d0d85abcd8d48fb65571b7c3178c5e2b55b3d01a0c4053ed55884697dbb87"
+        }
+      ]
+    },
+    {
+      "id": "agent-model-refresh",
+      "title": "模型目录热刷新与已保存会话的选型",
+      "split": "holdout",
+      "corpus_ref": "agent-model-refresh-base",
+      "attachment_ref": "agent-model-refresh-change",
+      "base": "0c2bac98427377037e4b5eaa799bbda4f6eec1e3",
+      "change": "75ebc3a0fbefbf19a8184d91f3ab68b9eefc5a9c",
+      "attachment": {
+        "path": "docs/specs/143br-model-config-refresh.md",
+        "start": 1,
+        "end": 7,
+        "sha256": "b658b316bc3c6ee9049c993fe3c85245a4f89ead640dd66bd239fb980fc6ecbd",
+        "excerpt_sha256": "7728dda65a34db7d17886515ab48b43a4b5ab8c55af950c86ee7656bb90661cf"
+      },
+      "corpus": [
+        {
+          "path": "docs/specs/001-model-selection-boundary.md",
+          "output": "docs/specs/001-model-selection-boundary.md",
+          "sha256": "d335ab42f58031a86b0f8dd5ad29a7452fa40b018ca4a9cc6c4a1429687fa4b7"
+        },
+        {
+          "path": "tests/test_web_model_selection.py",
+          "output": "tests/test_web_model_selection.py.md",
+          "sha256": "fbc86f478bd7522f4785e182a2af3010c7213bd3b006993c85d56fb70db9cf9e"
+        },
+        {
+          "path": "docs/specs/004-local-model-config-format.md",
+          "output": "docs/specs/004-local-model-config-format.md",
+          "sha256": "a9f4b29985b588ede6ccfe370db4d390254c709d729138ff969fd610f8557c62"
+        },
+        {
+          "path": "docs/specs/097-composer-commands-model-thinking.md",
+          "output": "docs/specs/097-composer-commands-model-thinking.md",
+          "sha256": "23d02f14a474ce27db4bae2cb0e9dbe4c338b132b2c8f11ee3dc6edb11399121"
+        },
+        {
+          "path": "docs/specs/108-persistent-model-usage.md",
+          "output": "docs/specs/108-persistent-model-usage.md",
+          "sha256": "7e865a1226fa0cb9b790b71d0a5e05e859cf1d6d2e95c603c3e55b607aa3865b"
+        },
+        {
+          "path": "docs/specs/027-workspace-read-tool.md",
+          "output": "docs/specs/027-workspace-read-tool.md",
+          "sha256": "5b41168476edb677476be2a31c36ae7cb6e56dd1b584158f0e5be12194488e01"
+        }
+      ],
+      "history_anchors": [
+        {
+          "path": "docs/specs/001-model-selection-boundary.md",
+          "start": 5,
+          "end": 13,
+          "sha256": "d335ab42f58031a86b0f8dd5ad29a7452fa40b018ca4a9cc6c4a1429687fa4b7",
+          "excerpt_sha256": "003ab7722e641ec565d7d48dcd6fc2c341a6b5d9a6d2c73fe0609a94fe5bd17c"
+        },
+        {
+          "path": "tests/test_web_model_selection.py",
+          "start": 29,
+          "end": 41,
+          "sha256": "fbc86f478bd7522f4785e182a2af3010c7213bd3b006993c85d56fb70db9cf9e",
+          "excerpt_sha256": "cc0031886501f34361427e93fb66ffd8c4e35dace3c064819637c9a8029dc211"
+        }
+      ],
+      "review_only_anchors": [
+        {
+          "path": "tests/test_service_protocol.py",
+          "start": 211,
+          "end": 237,
+          "sha256": "37a327ba563ef5489e422e9c5d72e19d03b5630dcdb68b7ed68e28f51f9152bc",
+          "excerpt_sha256": "daf27a9fb1d74e0daa54ec6008040ea3d1805e12fc85918af428b2bc11764488"
+        },
+        {
+          "path": "tests/test_service_protocol.py",
+          "start": 270,
+          "end": 285,
+          "sha256": "37a327ba563ef5489e422e9c5d72e19d03b5630dcdb68b7ed68e28f51f9152bc",
+          "excerpt_sha256": "d82493a951dc081c680f66ce45a5aace9d55f458951c6e25f2a8942b8249e1b9"
+        },
+        {
+          "path": "tests/test_service_lazy_application.py",
+          "start": 97,
+          "end": 118,
+          "sha256": "22ef5dbebe699a0d1cfdb5fc96bb2e45a59c8c18939635fd8b0ba46713f05d51",
+          "excerpt_sha256": "b4eebdea470961f46b190f32375a34821040bcf3f1fe43dfa0c60766f8cc7c8c"
+        }
+      ]
+    },
+    {
+      "id": "agent-eval-curation",
+      "title": "从离线运行归档制题并接回现有评测入口",
+      "split": "holdout",
+      "corpus_ref": "agent-eval-curation-base",
+      "attachment_ref": "agent-eval-curation-change",
+      "base": "ce752dfcc12e18973e8dfb420f55ed111f56c6bc",
+      "change": "b8edd6baf6e2950c0a21789d7c27dafa02275bb5",
+      "attachment": {
+        "path": "docs/specs/agent-evaluation-history-curation.md",
+        "start": 7,
+        "end": 13,
+        "sha256": "75dd64c4137560cbbb30e01f0cd47fc81251eaff97dd03a029aed45f9a4a9b67",
+        "excerpt_sha256": "baff34a9dea31e244319b85fab57f070ac12b4c82c97b44a001dce4676c1a281"
+      },
+      "corpus": [
+        {
+          "path": "evals/README.md",
+          "output": "evals/README.md",
+          "sha256": "9dc63f69bebe5ee8cc609666de4354e3b54948dd8cd8d4cb7f3a11ec1282a693"
+        },
+        {
+          "path": "evals/tests/cli_integration.py",
+          "output": "evals/tests/cli_integration.py.md",
+          "sha256": "f96d4c92abebf28a4781c7d1dc11899cebaa5cb3d1a42b567913d69504c3a2d5"
+        },
+        {
+          "path": "docs/specs/053-bounded-compaction-evaluation.md",
+          "output": "docs/specs/053-bounded-compaction-evaluation.md",
+          "sha256": "b6b903fe15c586f43740f9179a5348f6a0e5fe9ccabc1dd806c73e693781c881"
+        },
+        {
+          "path": "docs/specs/127-00-memory-retrieval-experiment.md",
+          "output": "docs/specs/127-00-memory-retrieval-experiment.md",
+          "sha256": "88e77c878b4836ccb2f822aeac29446fda1984ab3d304d9558a7bd3b8e572ea2"
+        },
+        {
+          "path": "docs/specs/143bm-00-evaluation.md",
+          "output": "docs/specs/143bm-00-evaluation.md",
+          "sha256": "9084bb6007843f2e092e9901cc2a2de01c0c536c9ea1640daa29a8baf4e654ec"
+        },
+        {
+          "path": "docs/specs/027-workspace-read-tool.md",
+          "output": "docs/specs/027-workspace-read-tool.md",
+          "sha256": "5b41168476edb677476be2a31c36ae7cb6e56dd1b584158f0e5be12194488e01"
+        }
+      ],
+      "history_anchors": [
+        {
+          "path": "evals/README.md",
+          "start": 8,
+          "end": 17,
+          "sha256": "9dc63f69bebe5ee8cc609666de4354e3b54948dd8cd8d4cb7f3a11ec1282a693",
+          "excerpt_sha256": "994d01c5dfff2761de6f55cacd6bc378ee0dbd08ef41124483aafb753e70ecd2"
+        },
+        {
+          "path": "evals/README.md",
+          "start": 45,
+          "end": 47,
+          "sha256": "9dc63f69bebe5ee8cc609666de4354e3b54948dd8cd8d4cb7f3a11ec1282a693",
+          "excerpt_sha256": "4c26a720b32e37be9d52ad31841e0948602d4e1bd90b7e5b5027ac6c19707d10"
+        },
+        {
+          "path": "evals/tests/cli_integration.py",
+          "start": 52,
+          "end": 78,
+          "sha256": "f96d4c92abebf28a4781c7d1dc11899cebaa5cb3d1a42b567913d69504c3a2d5",
+          "excerpt_sha256": "8d78b584d35dd91a96e28a6b0691f8b3837a5370910b39f5a8d990446c896ba5"
+        }
+      ],
+      "review_only_anchors": [
+        {
+          "path": "evals/tests/test_curation_roundtrip.py",
+          "start": 80,
+          "end": 91,
+          "sha256": "7e579d695c4fa542b376dc3de9ba42f5db6fae4c8df2fd5a94e221822fd02cc7",
+          "excerpt_sha256": "65af09b1beeebdbfe318d0892a0bf1602d4d15155b771e3307752888d49da6f4"
+        },
+        {
+          "path": "evals/tests/test_curation_roundtrip.py",
+          "start": 93,
+          "end": 117,
+          "sha256": "7e579d695c4fa542b376dc3de9ba42f5db6fae4c8df2fd5a94e221822fd02cc7",
+          "excerpt_sha256": "50f2b9bbff80ac55997765cb299c5a69935c725da8ba188eea4fe61476fcf273"
+        }
+      ]
+    },
+    {
+      "id": "agent-project-context-session",
+      "title": "项目右键新建会话与已有草稿、菜单行为",
+      "split": "dev",
+      "corpus_ref": "agent-project-context-session-base",
+      "attachment_ref": "agent-project-context-session-change",
+      "base": "011dba55b275e337d4891e66f28dfa850c68440b",
+      "change": "3f364393f76e4a89744ed065baf6d1134bd78ba3",
+      "attachment": {
+        "path": "docs/specs/143bi-project-context-new-session.md",
+        "start": 3,
+        "end": 10,
+        "sha256": "0852cfde301a25a9c715797bf3b24ad87a14b8209fb7d06225d651fedd1883c2",
+        "excerpt_sha256": "30e8783bb708b95ac5f4baab84aaf0180e2560eb6a854dcfda33be739502e4b1"
+      },
+      "corpus": [
+        {
+          "path": "docs/specs/143ap-project-removal-ui.md",
+          "output": "docs/specs/143ap-project-removal-ui.md",
+          "sha256": "5f40052bfbfc35cec2d3675a9ae7f77a92b11401aae854ea08d53722dcf647e9"
+        },
+        {
+          "path": "frontend/src/ProjectWorkspace.test.tsx",
+          "output": "frontend/src/ProjectWorkspace.test.tsx.md",
+          "sha256": "fddea90d07c784535dde30f1a546c1d4b1d346e2f78913c3d39c170a181ea577"
+        },
+        {
+          "path": "frontend/src/session-creation.test.tsx",
+          "output": "frontend/src/session-creation.test.tsx.md",
+          "sha256": "784ce44eb84ae0365c8b7100e5b5294a21ac8c8c9c1160638ad4c163d00a3200"
+        },
+        {
+          "path": "docs/specs/099-session-sidebar-management.md",
+          "output": "docs/specs/099-session-sidebar-management.md",
+          "sha256": "3d4f895b2f0bf8048d578c8f87ffde46798c0888c74d04864b3efd402074e44f"
+        },
+        {
+          "path": "docs/specs/R1-07B-project-navigation.md",
+          "output": "docs/specs/R1-07B-project-navigation.md",
+          "sha256": "925d79cb289ea85bfa1a5d58e9c5c072a9518d77279fcae1f7e1e683e2789a0e"
+        },
+        {
+          "path": "docs/specs/132-service-control-and-project-folding.md",
+          "output": "docs/specs/132-service-control-and-project-folding.md",
+          "sha256": "dadae2024917b6aeeae05501f274290896e6369b9ae3daba1eb0d662833dc93a"
+        },
+        {
+          "path": "docs/specs/027-workspace-read-tool.md",
+          "output": "docs/specs/027-workspace-read-tool.md",
+          "sha256": "5b41168476edb677476be2a31c36ae7cb6e56dd1b584158f0e5be12194488e01"
+        }
+      ],
+      "history_anchors": [
+        {
+          "path": "docs/specs/143ap-project-removal-ui.md",
+          "start": 9,
+          "end": 9,
+          "sha256": "5f40052bfbfc35cec2d3675a9ae7f77a92b11401aae854ea08d53722dcf647e9",
+          "excerpt_sha256": "d2224d9f12a356a1595e30d0300d21d6c173eb2c14fae7f34413dd2a4a70396c"
+        },
+        {
+          "path": "frontend/src/ProjectWorkspace.test.tsx",
+          "start": 155,
+          "end": 173,
+          "sha256": "fddea90d07c784535dde30f1a546c1d4b1d346e2f78913c3d39c170a181ea577",
+          "excerpt_sha256": "a14b3d9e16150dd1b2bb5cc63db3d8006a4fe1433234ca8a6964949e13a70968"
+        },
+        {
+          "path": "frontend/src/ProjectWorkspace.test.tsx",
+          "start": 295,
+          "end": 309,
+          "sha256": "fddea90d07c784535dde30f1a546c1d4b1d346e2f78913c3d39c170a181ea577",
+          "excerpt_sha256": "ac36ca0b7f8fde6812e9c8dfa342c52e28767fe1267d4e3cb2ce324a050319b8"
+        },
+        {
+          "path": "frontend/src/session-creation.test.tsx",
+          "start": 27,
+          "end": 38,
+          "sha256": "784ce44eb84ae0365c8b7100e5b5294a21ac8c8c9c1160638ad4c163d00a3200",
+          "excerpt_sha256": "1598121d45be73c84c30587e58f093e4891ae19c5be17fa233e39cd96d5e343b"
+        }
+      ],
+      "review_only_anchors": [
+        {
+          "path": "frontend/src/ProjectWorkspace.test.tsx",
+          "start": 295,
+          "end": 311,
+          "sha256": "20b497c89b14b9e5050779f4bc186b4ecc08fc18d5dc710b18c5f4c8a19bccfa",
+          "excerpt_sha256": "c9aecd81461fe40e9c8ed6f9baeb6cc45b1913b75214ff8818a75d783ce989ff"
+        },
+        {
+          "path": "frontend/e2e/project-context-new-session.spec.ts",
+          "start": 69,
+          "end": 87,
+          "sha256": "3d0589bf9af3b6268b7a13fed053b45985f090ad2e49141e1dc7a7b0d7587b5e",
+          "excerpt_sha256": "ecc0d9f9674e84f18c79d7ab1cd2386186512b81b491e57cfa06e6011bdffcf3"
+        }
+      ]
+    },
+    {
+      "id": "agent-cloud-input-reclaim",
+      "title": "完整删除云任务后的共享输入回收",
+      "split": "dev",
+      "corpus_ref": "agent-cloud-input-reclaim-base",
+      "attachment_ref": "agent-cloud-input-reclaim-change",
+      "base": "e492a5e68247030ec8ed63460164f9922af1d982",
+      "change": "145d027b5bcc4c31fc39da04fe19f92465bca0a1",
+      "attachment": {
+        "path": "docs/specs/143bq-03-task-input-reclamation.md",
+        "start": 5,
+        "end": 19,
+        "sha256": "eaeb18dcad539417cc8ab9c627dcca1309fd43c8a75bf2aade04227c1721f86a",
+        "excerpt_sha256": "a74b3ec74dc5ef093d2c7673cc0580afea5984dade406b39e18bfd364327833d"
+      },
+      "corpus": [
+        {
+          "path": "docs/cloud-task-deletion.md",
+          "output": "docs/cloud-task-deletion.md",
+          "sha256": "2c5ce70e674f5039d1e6b9ff201fc54e3e043a014a4f9baead824547b28684ab"
+        },
+        {
+          "path": "tests/cloud/test_task_delete.py",
+          "output": "tests/cloud/test_task_delete.py.md",
+          "sha256": "974148fc97b7f049b57287778df3bd0c320d25b95a73cee21c80a094a6fc89ee"
+        },
+        {
+          "path": "docs/specs/143az-cloud-result-retrieval.md",
+          "output": "docs/specs/143az-cloud-result-retrieval.md",
+          "sha256": "f713259ecaff567c6c3ec5d1d658542077b2d598d9fe3fd7ecc4b46606cf9f03"
+        },
+        {
+          "path": "docs/specs/143aq-cloud-files-and-connections.md",
+          "output": "docs/specs/143aq-cloud-files-and-connections.md",
+          "sha256": "c45b7e0b7aa32986f686a658cf42c49c13c8359f96136d06d5de71b6a5c2b57d"
+        },
+        {
+          "path": "docs/specs/143bc-local-cloud-task-removal.md",
+          "output": "docs/specs/143bc-local-cloud-task-removal.md",
+          "sha256": "7ed35b8559cc543028757a70dbd5b0ce61358c23763d3978ed92030635215bf6"
+        },
+        {
+          "path": "docs/specs/027-workspace-read-tool.md",
+          "output": "docs/specs/027-workspace-read-tool.md",
+          "sha256": "5b41168476edb677476be2a31c36ae7cb6e56dd1b584158f0e5be12194488e01"
+        }
+      ],
+      "history_anchors": [
+        {
+          "path": "docs/cloud-task-deletion.md",
+          "start": 3,
+          "end": 5,
+          "sha256": "2c5ce70e674f5039d1e6b9ff201fc54e3e043a014a4f9baead824547b28684ab",
+          "excerpt_sha256": "7fc331a3b6ba9ad2df02e607708f146dc6b8313050f4984f924aa05ea0bc8ae3"
+        },
+        {
+          "path": "docs/cloud-task-deletion.md",
+          "start": 16,
+          "end": 24,
+          "sha256": "2c5ce70e674f5039d1e6b9ff201fc54e3e043a014a4f9baead824547b28684ab",
+          "excerpt_sha256": "90755d7cf9a4cdfce7210036ec2676c3d5cefcd48083adc1cff0889f8c2428ba"
+        },
+        {
+          "path": "tests/cloud/test_task_delete.py",
+          "start": 22,
+          "end": 45,
+          "sha256": "974148fc97b7f049b57287778df3bd0c320d25b95a73cee21c80a094a6fc89ee",
+          "excerpt_sha256": "6b84a689a89f0537527cab7cc8430a13aa9629e33892e279709a5349a5756809"
+        }
+      ],
+      "review_only_anchors": [
+        {
+          "path": "tests/cloud/test_task_delete.py",
+          "start": 117,
+          "end": 129,
+          "sha256": "226f8f7b885ea425cba5abbe5727bde2ed214b03a868c7d2da5fa8ebbdfcbd45",
+          "excerpt_sha256": "31950fba7a2b2010912542b64d7474c50552ef2a18e463101d04e22a84442819"
+        },
+        {
+          "path": "tests/cloud/test_task_delete.py",
+          "start": 170,
+          "end": 192,
+          "sha256": "226f8f7b885ea425cba5abbe5727bde2ed214b03a868c7d2da5fa8ebbdfcbd45",
+          "excerpt_sha256": "e1dd47ffcf7cf40be20493cc1aef39df18c074ce5bcceeabeb3eed824c13994d"
+        }
+      ]
+    },
+    {
+      "id": "agent-sandbox-prep-resume",
+      "title": "取消首次沙箱准备后的再次准备",
+      "split": "dev",
+      "corpus_ref": "agent-sandbox-prep-resume-base",
+      "attachment_ref": "agent-sandbox-prep-resume-change",
+      "base": "765831d076ac74e912c7a4508d3a08eb584ee80d",
+      "change": "2a34cdb489c0c66fe6cb6c14b96591c83b04d432",
+      "attachment": {
+        "path": "docs/specs/141f-sandbox-preparation-recovery.md",
+        "start": 21,
+        "end": 28,
+        "sha256": "1abb4cc46367e40a9e45335d3ef35a07c5c310979d983923439bb6d7fe29fe71",
+        "excerpt_sha256": "29b1e0f72aadd50d8b88ce30c8afd006f1d59a77feaee2ca9e8c6806c1e656b7"
+      },
+      "corpus": [
+        {
+          "path": "docs/specs/141b-persistent-sandbox-execution.md",
+          "output": "docs/specs/141b-persistent-sandbox-execution.md",
+          "sha256": "a38a705bc7ebbef058615320bfa3b54e2ed676830a4566f97d50ac5f29857bc6"
+        },
+        {
+          "path": "tests/test_sandbox_preparation_integration.py",
+          "output": "tests/test_sandbox_preparation_integration.py.md",
+          "sha256": "9d2e13766f15ee09f5e912863b6e40f907cad0049d7ec622d6d5a25b9a52c747"
+        },
+        {
+          "path": "tests/test_sandbox_preparation_jobs.py",
+          "output": "tests/test_sandbox_preparation_jobs.py.md",
+          "sha256": "44aa0b5572fab865847bbcb950f954a3f6799a9f241ece8d5e2608cd1dd6126b"
+        },
+        {
+          "path": "docs/specs/141a-envd-identity-boundary.md",
+          "output": "docs/specs/141a-envd-identity-boundary.md",
+          "sha256": "8a6df887f4e7688e0c0374e688f3848beafa641c843fbde9826a36eb21b68421"
+        },
+        {
+          "path": "docs/specs/R1-11-sandbox-process-recovery.md",
+          "output": "docs/specs/R1-11-sandbox-process-recovery.md",
+          "sha256": "84495a5e7d2b1eeab7df615c3adaa70853f9994fb6d780025761a838e5c6798c"
+        },
+        {
+          "path": "docs/specs/027-workspace-read-tool.md",
+          "output": "docs/specs/027-workspace-read-tool.md",
+          "sha256": "5b41168476edb677476be2a31c36ae7cb6e56dd1b584158f0e5be12194488e01"
+        },
+        {
+          "path": "docs/specs/028-read-file-pagination.md",
+          "output": "docs/specs/028-read-file-pagination.md",
+          "sha256": "e81704f36c4271622f78a7492976ca1fda638ea11cb2081da54f5b54371f673b"
+        }
+      ],
+      "history_anchors": [
+        {
+          "path": "docs/specs/141b-persistent-sandbox-execution.md",
+          "start": 71,
+          "end": 73,
+          "sha256": "a38a705bc7ebbef058615320bfa3b54e2ed676830a4566f97d50ac5f29857bc6",
+          "excerpt_sha256": "04d73428a1d416ba015710edd2bbf731a717284ba74d1a395573bbe0636efbc3"
+        },
+        {
+          "path": "tests/test_sandbox_preparation_integration.py",
+          "start": 12,
+          "end": 40,
+          "sha256": "9d2e13766f15ee09f5e912863b6e40f907cad0049d7ec622d6d5a25b9a52c747",
+          "excerpt_sha256": "b216c1076eded402adf7953fc4bf3f4e8d21217f6871367d2a77ffc3e28a759a"
+        },
+        {
+          "path": "tests/test_sandbox_preparation_jobs.py",
+          "start": 10,
+          "end": 32,
+          "sha256": "44aa0b5572fab865847bbcb950f954a3f6799a9f241ece8d5e2608cd1dd6126b",
+          "excerpt_sha256": "44bd492de72c35cd020c794bfc843ee336850d3fc598c082afecb14ec0a432c4"
+        }
+      ],
+      "review_only_anchors": [
+        {
+          "path": "tests/test_sandbox_preparation_resume.py",
+          "start": 88,
+          "end": 97,
+          "sha256": "cf189408e7c29304f750c2e8ae0724aca4c809799adc120370ddf6cefcdfc400",
+          "excerpt_sha256": "1b70283eebcd8130cf7bdd70b12faa586fdb956c8ce5c77fc3eab87389926208"
+        },
+        {
+          "path": "tests/test_sandbox_preparation_resume.py",
+          "start": 101,
+          "end": 115,
+          "sha256": "cf189408e7c29304f750c2e8ae0724aca4c809799adc120370ddf6cefcdfc400",
+          "excerpt_sha256": "988e7447f3ca6bdf1eed97f1c2cec119707da8ca4d5275b97372da06f1a15ec4"
+        },
+        {
+          "path": "tests/test_sandbox_preparation_resume.py",
+          "start": 119,
+          "end": 132,
+          "sha256": "cf189408e7c29304f750c2e8ae0724aca4c809799adc120370ddf6cefcdfc400",
+          "excerpt_sha256": "fd543c12302e0e00361c183884ecd832c038ddb5d1ca250981724dad87d879c7"
+        }
+      ]
+    },
+    {
+      "id": "agent-sidebar-resize",
+      "title": "左右侧栏宽度调整与窄屏回归",
+      "split": "dev",
+      "corpus_ref": "agent-sidebar-resize-base",
+      "attachment_ref": "agent-sidebar-resize-change",
+      "base": "66274e62135635111090fd9047da653172078935",
+      "change": "02815b7b7793df43f20d1627be841f877bf26367",
+      "attachment": {
+        "path": "docs/specs/143ax-sidebar-resize.md",
+        "start": 3,
+        "end": 11,
+        "sha256": "cc144aa32d3aa6df3c66df754e059474fd79244a7cb54b19713640777af63905",
+        "excerpt_sha256": "d948ee55b1e87831040c5145659449816ef1e64d16f0511c76515fef39f56492"
+      },
+      "corpus": [
+        {
+          "path": "docs/specs/143x-s064-cloud-sidebar.md",
+          "output": "docs/specs/143x-s064-cloud-sidebar.md",
+          "sha256": "730830afe06a5641b24313a1cf5e42992532b85a155f4a760002c642d00f5f8b"
+        },
+        {
+          "path": "docs/specs/R1-07B-project-navigation.md",
+          "output": "docs/specs/R1-07B-project-navigation.md",
+          "sha256": "925d79cb289ea85bfa1a5d58e9c5c072a9518d77279fcae1f7e1e683e2789a0e"
+        },
+        {
+          "path": "frontend/src/App.test.tsx",
+          "output": "frontend/src/App.test.tsx.md",
+          "sha256": "97a958a1b045e84c6791f2efb248c0a2ac704ed5f7dbf9f2842d0d2f8358fc0c"
+        },
+        {
+          "path": "docs/specs/095-subagent-sidebar.md",
+          "output": "docs/specs/095-subagent-sidebar.md",
+          "sha256": "af448a077051de5206aabc6a6341b637a48b1732194e3b2baee111a2a68e4f9f"
+        },
+        {
+          "path": "docs/specs/099-session-sidebar-management.md",
+          "output": "docs/specs/099-session-sidebar-management.md",
+          "sha256": "3d4f895b2f0bf8048d578c8f87ffde46798c0888c74d04864b3efd402074e44f"
+        },
+        {
+          "path": "docs/specs/132-service-control-and-project-folding.md",
+          "output": "docs/specs/132-service-control-and-project-folding.md",
+          "sha256": "dadae2024917b6aeeae05501f274290896e6369b9ae3daba1eb0d662833dc93a"
+        },
+        {
+          "path": "docs/specs/027-workspace-read-tool.md",
+          "output": "docs/specs/027-workspace-read-tool.md",
+          "sha256": "5b41168476edb677476be2a31c36ae7cb6e56dd1b584158f0e5be12194488e01"
+        }
+      ],
+      "history_anchors": [
+        {
+          "path": "docs/specs/143x-s064-cloud-sidebar.md",
+          "start": 19,
+          "end": 23,
+          "sha256": "730830afe06a5641b24313a1cf5e42992532b85a155f4a760002c642d00f5f8b",
+          "excerpt_sha256": "f48b6b95faa6a5c435e36594a53784d516e6407d07c1a1e4b06f263232913f1c"
+        },
+        {
+          "path": "docs/specs/R1-07B-project-navigation.md",
+          "start": 28,
+          "end": 30,
+          "sha256": "925d79cb289ea85bfa1a5d58e9c5c072a9518d77279fcae1f7e1e683e2789a0e",
+          "excerpt_sha256": "112e715b464141e74af73b638fb9d681e59e4a6830675ba8335baf5bbe9d84f3"
+        },
+        {
+          "path": "frontend/src/App.test.tsx",
+          "start": 129,
+          "end": 151,
+          "sha256": "97a958a1b045e84c6791f2efb248c0a2ac704ed5f7dbf9f2842d0d2f8358fc0c",
+          "excerpt_sha256": "cf902df81a4f1b650f84e0b760cd64aa28cf90092c67d99754e87d1415bbf856"
+        }
+      ],
+      "review_only_anchors": [
+        {
+          "path": "frontend/src/App.test.tsx",
+          "start": 315,
+          "end": 345,
+          "sha256": "62435128aafe5f8243db81dd9a5243b08a375b6637fc79cb87100a6d960c5710",
+          "excerpt_sha256": "3bf7fcc1a78b73b3f602f6896cedc4084ca90ed0b50e1e288c3be396dbc77151"
+        }
+      ]
+    }
+  ]
+}

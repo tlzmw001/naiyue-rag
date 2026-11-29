@@ -21,6 +21,11 @@ HINTS={
     'retrieval_overloaded':'检索等待队列已满；请用 nyr status 查看状态后再提交。',
     'service_timeout':'客户端等待超过 service.request_timeout_seconds；请用 nyr status 查看后台状态。',
     'retrieval_update_busy':'已有摄取或移除任务正在执行，请完成后再提交更新；在线检索仍可使用。',
+    'evaluation_config_required':'请提供评测工作区内的 --config。',
+    'evaluation_workspace_invalid':'请将评测配置及可写的数据、索引、缓存和 Trace 放进同一独立工作区。',
+    'evaluation_no_active_version':'当前评测工作区没有已发布索引。请选择匹配的已有索引，或通过摄取流程独立准备。',
+    'evaluation_corpus_mismatch':'已发布索引的原文路径或 SHA 与 corpus.json 不一致。',
+    'evaluation_index_configuration_mismatch':'请为当前 Embedding、文本表示、切分及 BM25 配置选择匹配的已发布索引。',
 }
 
 
@@ -49,7 +54,10 @@ def parser():
         child=commands.add_parser(name)
         child.add_argument('--config',default=argparse.SUPPRESS)
         if name=='eval':
-            run=child.add_subparsers(dest='eval_command',required=True).add_parser('run',help='批量跑题并导出人工评审材料')
+            from .validation.evaluation_cli import register
+            evaluation=child.add_subparsers(dest='eval_command',required=True)
+            register(evaluation)
+            run=evaluation.add_parser('run',help='批量跑题并导出人工评审材料')
             run.add_argument('--config',default=argparse.SUPPRESS)
             run.add_argument('--questions',required=True);run.add_argument('--output',required=True)
             run.add_argument('--max-questions',type=int,default=1000)
@@ -96,6 +104,10 @@ def main(argv=None):
         if hasattr(stream,'reconfigure'):stream.reconfigure(encoding='utf-8')
     args=parser().parse_args(argv)
     try:
+        if args.command=='eval' and args.eval_command!='run':
+            if args.parent_watch or args.instance_id:raise LocalServiceError('service_invalid_request')
+            from .validation.evaluation_cli import dispatch
+            return dispatch(args)
         try:settings=load_application_settings(args.config)
         except SettingsError as error:
             if error.code=='settings_file_error':raise SettingsError('invalid_application_settings') from None

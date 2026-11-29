@@ -8,6 +8,7 @@ import os
 from pathlib import Path,PurePosixPath
 import re
 import time
+from ..core.evaluation_boundary import EVALUATION_MARKER
 from .._version import __version__
 from ..core.model_registry import load_model_registry
 from ..local_client import LocalServiceError
@@ -92,6 +93,7 @@ def _output_directory(output,settings):
             if path.is_relative_to(Path(protected).resolve()):raise EvaluationError('evaluation_output_invalid')
         if path.exists():raise EvaluationError('evaluation_output_exists')
         path.mkdir(mode=0o700,parents=True,exist_ok=False)
+        (path / EVALUATION_MARKER).touch(mode=0o600, exist_ok=False)
         return path
     except EvaluationError:raise
     except Exception:raise EvaluationError('evaluation_output_failed') from None

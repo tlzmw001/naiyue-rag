@@ -1,6 +1,7 @@
 """Whole-library ingestion with pre-encoding reuse and guarded final activation."""
 import copy
 import logging
+import time
 from ..core.storage_settings import StorageSettings,validate_storage_settings
 from ..core.ingestion_settings import validate_ingestion_settings
 from ..core.encoding_settings import EncodingSettings
@@ -15,7 +16,7 @@ from ..storage import (DocumentManager,VectorUpserter,BM25Indexer,
                        ChromaSettings,BM25Settings,ActivationReceipt)
 from ..storage.artifact_bundle_v2 import prepare_index_bundle_v2
 from ..storage.version_types import MAX_REVISION
-from .markdown_loader import MarkdownLoader
+from .markdown_loader import MarkdownLoader,document_from_bytes
 from .document_chunker import DocumentChunker
 from .knowledge_preparation import prepare_knowledge_base
 from .file_integrity import plan_ingestion,profiles_match
@@ -107,7 +108,7 @@ class IngestionPipeline:
         except Exception as error:
             self._fail(error,'activate',report=report,candidate=candidate,outcome='unknown')
 
-    def _build_and_activate(self,documents,*,expected_revision,base=None,base_bundle_id=None,encode_document_ids=None):
+    def _build_candidate(self,documents,*,base=None,base_bundle_id=None,encode_document_ids=None,observe=None):
         stage='prepare';report=None;candidate=None
         try:
             encode={d.id for d in documents} if encode_document_ids is None else set(encode_document_ids)
@@ -124,11 +125,16 @@ class IngestionPipeline:
             _prepare_document_encoding_inputs(documents,chunks,self.encoding_settings,job_limits=False)
             relations=build_document_relations(documents)
             stage='encode';result=None
+            started=time.monotonic()
+            if observe:observe(stage='encode')
             if inputs:
                 result=self.batch_processor.process(inputs)
                 if type(result) is not EncodingResult:raise ValueError()
                 report=EncodingReport.from_dict(result.report.to_dict())
                 if report.status!='success' or report.paired_input_count!=len(inputs):raise ValueError()
+            if observe:
+                observe(stage='index', encode_seconds=time.monotonic()-started,
+                        encoded=len({item.source_document_id for item in inputs}))
             stage='bundle';snapshot,summary=compose_encoding_snapshot(documents,chunks,result,base=base,
                 base_bundle_id=base_bundle_id,reuse_document_ids=reuse,knowledge_base_id=self.settings.knowledge_base_id,
                 encoding_settings=self.encoding_settings,tokenizer_id=self.tokenizer_id)
@@ -138,9 +144,18 @@ class IngestionPipeline:
             saved=self.manager.bundles.save(bundle)
             if not _hash(saved.bundle_id):raise ValueError()
             candidate=saved.bundle_id
+            started=time.monotonic()
             stage='vector';VectorUpserter(self.settings,self.chroma_settings,project_root=self.manager.project_root).build(candidate)
+            if observe:observe(vector_seconds=time.monotonic()-started)
+            started=time.monotonic()
             stage='bm25';BM25Indexer(self.settings,self.bm25_settings).build(candidate)
+            if observe:observe(bm25_seconds=time.monotonic()-started)
         except Exception as error:self._fail(error,stage,report=report,candidate=candidate)
+        return report,candidate,summary
+
+    def _build_and_activate(self,documents,*,expected_revision,base=None,base_bundle_id=None,encode_document_ids=None):
+        report,candidate,summary=self._build_candidate(documents,base=base,base_bundle_id=base_bundle_id,
+                                                      encode_document_ids=encode_document_ids)
         activated=self._activate_existing(candidate,expected_revision=expected_revision,report=report,candidate=candidate)
         return activated,report,candidate,summary
 
@@ -212,3 +227,34 @@ class IngestionPipeline:
                                   active,activated.active,info,report,encoding_summary=summary)
         except Exception as error:
             self._fail(error,'finalize',report=report,candidate=candidate,outcome=activated.status)
+
+    def prepare_git(self,*,expected_revision,manifest,previous_manifest,reuse_source,blob,observe):
+        active,base=self.manager._document_bundle(expected_revision)
+        old={} if base is None else {doc.metadata['source_path']:doc for doc in base.documents}
+        incoming=[
+            old[path] if reuse_source and path in old and previous_manifest.get(path)==oid else
+            document_from_bytes(self.settings.knowledge_base_id,path,blob(oid),self.settings.max_file_bytes)
+            for path,oid in manifest.items()
+        ]
+        removed_paths=previous_manifest.keys()-manifest.keys()
+        plan=plan_ingestion(active,base,incoming,knowledge_base_id=self.settings.knowledge_base_id,
+            ingestion_settings=self.ingestion_settings,encoding_settings=self.encoding_settings,
+            tokenizer_id=self.tokenizer_id,chroma_settings=self.chroma_settings,bm25_settings=self.bm25_settings,
+            force=False,removed_paths=removed_paths)
+        self._source_limits(plan.merged_documents)
+        counts=dict(added=len(plan.added_ids),updated=len(plan.updated_ids),
+                    removed=len(removed_paths & old.keys()),encoded=0)
+        if active is not None:
+            self._audit_base(active)
+        if plan.reuse_active:
+            return None, counts
+
+        def observe_build(**details):
+            if 'encoded' in details:
+                counts['encoded'] = details['encoded']
+            observe(**details)
+
+        _, candidate, _ = self._build_candidate(plan.merged_documents, base=base,
+            base_bundle_id=None if active is None else active.version.bundle_id,
+            encode_document_ids=plan.encode_document_ids, observe=observe_build)
+        return candidate, counts

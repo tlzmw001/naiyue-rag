@@ -34,7 +34,7 @@ class _IngestionPlan:
 
 
 def plan_ingestion(active,base_bundle,incoming,*,knowledge_base_id,ingestion_settings,encoding_settings,
-                   tokenizer_id,chroma_settings,bm25_settings,force):
+                   tokenizer_id,chroma_settings,bm25_settings,force,removed_paths=()):
     try:
         validate_ingestion_settings(ingestion_settings);validate_encoding_settings(encoding_settings)
         if type(force) is not bool or type(knowledge_base_id) is not str or not knowledge_base_id.strip():raise ValueError()
@@ -55,16 +55,17 @@ def plan_ingestion(active,base_bundle,incoming,*,knowledge_base_id,ingestion_set
                 if uid!='doc-'+digest([knowledge_base_id,doc.metadata['source_path']]):raise ValueError()
             return rows
         old=registry([] if base_bundle is None else base_bundle.documents);new=registry(incoming)
-        added=sorted(set(new)-set(old));retained=sorted(set(old)-set(new))
+        removed={uid for uid,doc in old.items() if doc.metadata['source_path'] in removed_paths and uid not in new}
+        added=sorted(set(new)-set(old));retained=sorted(set(old)-set(new)-removed)
         updated=[];unchanged=[]
         for uid in sorted(set(new)&set(old)):
             (unchanged if new[uid].metadata['source_sha256']==old[uid].metadata['source_sha256'] else updated).append(uid)
-        merged=old|new
+        merged={uid:doc for uid,doc in old.items() if uid not in removed}|new
         encoding_same=active is not None and encoding_profiles_match(base_bundle,ingestion_settings,encoding_settings,tokenizer_id)
         index_same=active is not None and index_profiles_match(active,chroma_settings,bm25_settings)
         encode=sorted(merged) if force or not encoding_same else sorted(added+updated)
         reuse=sorted(set(merged)-set(encode))
-        reusable=not force and not added and not updated and encoding_same and index_same
+        reusable=not force and not added and not updated and not removed and encoding_same and index_same
         return _IngestionPlan([merged[uid] for uid in sorted(merged)],added,updated,unchanged,retained,reusable,
             encode,reuse,encoding_same,index_same)
     except Exception:raise IngestionJobError('plan','ingestion_plan_failed') from None

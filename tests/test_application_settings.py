@@ -118,3 +118,41 @@ def test_existing_file_cannot_be_a_data_directory(tmp_path):
     raw['paths']['data_root']=str(file)
     with pytest.raises(SettingsError,match='invalid_application_settings'):load(write(tmp_path/'config.yaml',raw))
     assert file.read_text()=='user data'
+
+
+def test_trace_defaults_and_explicit_overrides(tmp_path):
+    raw = configuration()
+    source = tmp_path / "config.yaml"
+    trace = load(write(source, raw)).trace
+    assert trace.enabled and trace.retention_days == 7 and trace.max_tool_argument_bytes == 2048
+    assert trace.path_at(tmp_path / "data") == tmp_path / "data/traces/traces.sqlite3"
+    raw["trace"] = {"enabled": False, "retention_days": 2, "database_path": "debug/replay.sqlite3",
+                    "max_tool_argument_bytes": 0}
+    override = load(write(source, raw)).trace
+    assert not override.enabled and override.retention_days == 2 and override.max_tool_argument_bytes == 0
+    raw["trace"]["database_path"] = "../outside.sqlite3"
+    with pytest.raises(SettingsError, match="invalid_application_settings"):
+        load(write(source, raw))
+
+
+@pytest.mark.parametrize("interval", [None, 0, 1])
+def test_git_sync_settings_round_trip(tmp_path, interval):
+    raw = configuration()
+    raw["git_sync"] = dict(repository_path="./repo", remote="origin", branch="team/main",
+                           source_directory="testing/knowledge")
+    if interval is not None:
+        raw["git_sync"]["interval_days"] = interval
+    path = write(tmp_path / "config.yaml", raw)
+    settings = load(path)
+    assert settings.git_sync.interval_days == (interval or 0)
+    assert settings.git_sync.repository_path == str(tmp_path / "repo")
+    assert load(write(path, settings.to_dict())).git_sync == settings.git_sync
+
+
+@pytest.mark.parametrize("invalid", [True, -1, 1.5, 10**10])
+def test_git_sync_rejects_invalid_interval(tmp_path, invalid):
+    raw = configuration()
+    raw["git_sync"] = dict(repository_path="./repo", remote="origin", branch="main",
+                           source_directory="docs", interval_days=invalid)
+    with pytest.raises(SettingsError, match="invalid_application_settings"):
+        load(write(tmp_path / "config.yaml", raw))

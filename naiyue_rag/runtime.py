@@ -90,6 +90,16 @@ class ApplicationRuntime:
                 cfg.chroma,cfg.bm25,knowledge_base_root=cfg.knowledge_base_root,project_root=Path(cfg.config_path).parent)
             return pipeline.run(expected_revision=expected_revision,force=force).to_dict()
 
+    def ingest_git(self,*,expected_revision,manifest,previous_manifest,reuse_source,blob,observe,publish):
+        with self._operation():
+            self._resources.clear()
+            cfg=self.settings;dense,sparse=self._encoding()
+            pipeline=IngestionPipeline(cfg.storage,cfg.ingestion,BatchProcessor(dense.settings,dense,sparse),
+                cfg.chroma,cfg.bm25,knowledge_base_root=cfg.knowledge_base_root,project_root=Path(cfg.config_path).parent)
+            candidate,counts=pipeline.prepare_git(expected_revision=expected_revision,manifest=manifest,
+                previous_manifest=previous_manifest,reuse_source=reuse_source,blob=blob,observe=observe)
+            return publish(candidate,counts)
+
     def query(self,query,*,scope_document_ids=None,exclude_document_ids=None,expected_revision=None):
         with self._operation(),self._resources.use(self.manager):
             return self._query_pipeline().query(query,scope_document_ids=scope_document_ids,

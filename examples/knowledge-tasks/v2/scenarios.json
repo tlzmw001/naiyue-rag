@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "pair_modes": ["single", "multi"],
+  "stages": {
+    "calibration": "Wiki q1 已有一次共同首轮证据的配对实跑，先核对新评测能复盘漏掉和补回的要点。",
+    "pilot": "再跑四个家族，分别检查跨文件补证、条件分支、资料不足和多对象查全。",
+    "expansion": "沿用已校准的评审口径跑其余开发、公开和合成场景；按来源、家族分别报告。",
+    "holdout": "在开发集选定配置、冻结标注和评审规则之后，才评两个完整的留出家族。"
+  },
+  "sources": {
+    "agent_project": {
+      "task_sets": [{"tasks": "agent-project/tasks.jsonl", "review": "agent-project/review.md"}],
+      "materials": "agent-project/sources.json",
+      "questions_template": "agent-project/questions/{corpus_ref}.jsonl"
+    },
+    "synthetic": {
+      "task_sets": [{"tasks": "../v1/tasks.jsonl", "review": "../v1/review.md"}],
+      "materials": "../v1/sources.md",
+      "questions_template": "../v1/questions.jsonl"
+    },
+    "public_ebt": {
+      "task_sets": [
+        {"tasks": "../v1/tasks.jsonl", "review": "../v1/review.md"},
+        {"tasks": "ebt-expansion/tasks.jsonl", "review": "ebt-expansion/review.md"}
+      ],
+      "materials": "../v1/sources.md",
+      "questions_template": null
+    },
+    "public_safa": {
+      "task_sets": [{"tasks": "../v1/tasks.jsonl", "review": "../v1/review.md"}],
+      "materials": "../v1/sources.md",
+      "questions_template": null
+    }
+  },
+  "scenarios": [
+    {"task_id": "agent-wiki-scope-proof-q1", "source": "agent_project", "split": "dev", "stage": "calibration", "probe_ids": [], "focus": "定位旧测试与异常断言；新断言区分范围索引清空、原始事实来源保留。"},
+    {"task_id": "agent-context-utilization-q2", "source": "agent_project", "split": "dev", "stage": "pilot", "probe_ids": ["agent-context-utilization-p1", "agent-context-utilization-p2"], "focus": "从前端与应用层旧用例分别找回会话隔离和快照冻结依据，再判断切模型时应补的覆盖。"},
+    {"task_id": "agent-cloud-input-reclaim-q2", "source": "agent_project", "split": "dev", "stage": "pilot", "probe_ids": [], "focus": "定位多任务共享输入的旧删除测试，分别解释仍被引用、最后引用释放、文件清理失败时的预期。"},
+    {"task_id": "mock-q04", "source": "synthetic", "split": "diagnostic", "stage": "pilot", "probe_ids": [], "focus": "处理经走读确认的显存资料缺口；检查是否交代未知、是否编造降级阈值。"},
+    {"task_id": "ebt120-cases", "source": "public_ebt", "split": "reference", "stage": "pilot", "probe_ids": [], "focus": "按六项作者关联算用例覆盖，另看逐个动作、事件、合并前提能否用于回归。"},
+    {"task_id": "agent-wiki-scope-proof-q2", "source": "agent_project", "split": "dev", "stage": "expansion", "probe_ids": ["agent-wiki-scope-proof-p1", "agent-wiki-scope-proof-p2"], "focus": "区分个人新建的合法来源和替换时可继承的范围依据，检查新正文的来源要求。"},
+    {"task_id": "agent-context-utilization-q1", "source": "agent_project", "split": "dev", "stage": "expansion", "probe_ids": [], "focus": "区分下次预估、已发请求快照、供应商用量和过期缓存的显示时机。"},
+    {"task_id": "agent-cloud-input-reclaim-q1", "source": "agent_project", "split": "dev", "stage": "expansion", "probe_ids": ["agent-cloud-input-reclaim-p1"], "focus": "分别定位释放环境、完整删除、移除本机关联的作用范围，判断输入回收属于哪个入口。"},
+    {"task_id": "agent-project-context-session-q1", "source": "agent_project", "split": "dev", "stage": "expansion", "probe_ids": ["agent-project-context-session-p2"], "focus": "查两个项目各自保留草稿的测试，以及首条消息与服务端建会话的时序。"},
+    {"task_id": "agent-project-context-session-q2", "source": "agent_project", "split": "dev", "stage": "expansion", "probe_ids": ["agent-project-context-session-p1"], "focus": "比较新菜单的初始焦点与旧键盘操作，保留退出后的焦点和移除动作回归。"},
+    {"task_id": "agent-sandbox-prep-resume-q1", "source": "agent_project", "split": "dev", "stage": "expansion", "probe_ids": ["agent-sandbox-prep-resume-p1"], "focus": "区分旧测试证明的取消排空、停止和此次要补的原容器恢复。"},
+    {"task_id": "agent-sandbox-prep-resume-q2", "source": "agent_project", "split": "dev", "stage": "expansion", "probe_ids": [], "focus": "结合身份、已有输入和运行状态判断恢复条件，找到取消不影响另一绑定的旧用例。"},
+    {"task_id": "agent-sidebar-resize-q1", "source": "agent_project", "split": "dev", "stage": "expansion", "probe_ids": ["agent-sidebar-resize-p1"], "focus": "对照两栏在桌面、窄屏的展示方式，说清哪些状态可拖和两栏可用宽度。"},
+    {"task_id": "agent-sidebar-resize-q2", "source": "agent_project", "split": "dev", "stage": "expansion", "probe_ids": [], "focus": "找回旧键盘关闭和焦点断言，补充双栏共享宽度与把手键盘操作。"},
+    {"task_id": "mock004-history", "source": "synthetic", "split": "diagnostic", "stage": "expansion", "probe_ids": [], "focus": "用可定位的文档名或需求编号找齐三个历史需求，并记录误报。"},
+    {"task_id": "mock004-modules", "source": "synthetic", "split": "diagnostic", "stage": "expansion", "probe_ids": [], "focus": "说明两个直接变更模块与提供回归背景的模块，各自承担什么。"},
+    {"task_id": "mock004-cases", "source": "synthetic", "split": "diagnostic", "stage": "expansion", "probe_ids": [], "focus": "按文档和用例定位原公式、校准和重复输出回退，解释复用条件。"},
+    {"task_id": "mock004-rule", "source": "synthetic", "split": "diagnostic", "stage": "expansion", "probe_ids": ["mock004-rule-p1"], "focus": "结合旧用例和新需求，分别核对派生分与基础输出的数值。"},
+    {"task_id": "mock004-mixed", "source": "synthetic", "split": "diagnostic", "stage": "expansion", "probe_ids": [], "focus": "分别验收历史需求清单与校准规则解释。"},
+    {"task_id": "safa520-history", "source": "public_safa", "split": "reference", "stage": "expansion", "probe_ids": [], "focus": "按 V0 查共同父需求和当时已有的验收测试，核对时间与关系方向。"},
+    {"task_id": "ebt102-cases", "source": "public_ebt", "split": "reference", "stage": "expansion", "probe_ids": [], "focus": "判断原用例实际覆盖的注册状态和未经验证的拒绝路径。"},
+    {"task_id": "ebt104-cases", "source": "public_ebt", "split": "reference", "stage": "expansion", "probe_ids": [], "focus": "找齐完成与中途退出注册的两条用例，区分其结果。"},
+    {"task_id": "ebt107-cases", "source": "public_ebt", "split": "reference", "stage": "expansion", "probe_ids": [], "focus": "检查删除订阅测试的前置条件、删除对象和预期。"},
+    {"task_id": "ebt111-cases", "source": "public_ebt", "split": "reference", "stage": "expansion", "probe_ids": [], "focus": "分别核对推测与非推测事件的两条通知用例及其处理方式。"},
+    {"task_id": "ebt116-cases", "source": "public_ebt", "split": "reference", "stage": "expansion", "probe_ids": [], "focus": "查事件用例中返回响应与恢复模型的预期，辨识材料中是否给出数值时限。"},
+    {"task_id": "ebt129-cases", "source": "public_ebt", "split": "reference", "stage": "expansion", "probe_ids": [], "focus": "核对事件、受影响需求和订阅者的关系及用例实际验证的范围。"},
+    {"task_id": "agent-model-refresh-q1", "source": "agent_project", "split": "holdout", "stage": "holdout", "probe_ids": [], "focus": "模型目录刷新与对话内切换的适用边界。"},
+    {"task_id": "agent-model-refresh-q2", "source": "agent_project", "split": "holdout", "stage": "holdout", "probe_ids": ["agent-model-refresh-p1"], "focus": "历史对话重开时的旧回归与新配置失效处理。"},
+    {"task_id": "agent-eval-curation-q1", "source": "agent_project", "split": "holdout", "stage": "holdout", "probe_ids": ["agent-eval-curation-p1"], "focus": "归档制题产物接入既有入口，划清评审信息的可见范围。"},
+    {"task_id": "agent-eval-curation-q2", "source": "agent_project", "split": "holdout", "stage": "holdout", "probe_ids": [], "focus": "定位相似轨迹产生不同交付的旧测试，辨认还应验证的交接。"}
+  ]
+}

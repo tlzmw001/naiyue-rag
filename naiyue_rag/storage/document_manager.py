@@ -57,6 +57,9 @@ class DocumentManager:
         return IndexVersion.from_dict(raw)
 
     def activate(self,bundle_id,*,expected_revision):
+        return self._activate(bundle_id, expected_revision=expected_revision)
+
+    def _activate(self, bundle_id, *, expected_revision, before_publish=None):
         if not _hash(bundle_id) or type(expected_revision) is not int or not 0<=expected_revision<=MAX_REVISION:
             raise StorageError('catalog_invalid_request')
         with self.catalog.write() as conn:
@@ -70,8 +73,11 @@ class DocumentManager:
             else:
                 if revision==MAX_REVISION:raise StorageError('catalog_limit_exceeded')
                 active=ActiveVersion(revision+1,version)
-                self.catalog.publish(conn,version,active.revision)
                 receipt=ActivationReceipt('activated',active)
+            if before_publish is not None:
+                before_publish(receipt)
+            if receipt.status == 'activated':
+                self.catalog.publish(conn, version, receipt.active.revision)
         return receipt
 
     def open_active(self):

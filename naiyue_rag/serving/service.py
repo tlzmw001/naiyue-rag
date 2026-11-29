@@ -50,6 +50,10 @@ class RetrievalService:
     def ingest(self, *, expected_revision, force=False):
         return self._engine.ingest(expected_revision=expected_revision, force=force)
 
+    def open_git_sync(self):
+        from .git_sync_host import open_git_sync
+        return open_git_sync(self.settings, self._engine._writer.manager, self.registry, self._engine.ingest_git)
+
     def documents(self, *, expected_revision=None):
         return self._engine.documents(expected_revision=expected_revision)
 

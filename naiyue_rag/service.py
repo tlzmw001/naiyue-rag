@@ -64,14 +64,18 @@ class LocalBoundary:
             if not started:await JSONResponse(result,status_code=status)(scope,buffered,send)
 
 
-def create_service(settings,*,runtime_factory=RetrievalService,instance_id=None):
+def create_service(settings,*,runtime_factory=RetrievalService,instance_id=None,start_git_sync=True):
     instance_id=instance_id or uuid.uuid4().hex
     @asynccontextmanager
     async def lifespan(app):
         with runtime_factory(settings) as runtime:
             app.state.runtime=runtime
             app.state.identity=configuration_identity(settings,runtime.registry)
-            yield
+            if start_git_sync and settings.git_sync is not None:
+                async with runtime.open_git_sync():
+                    yield
+            else:
+                yield
     app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
     app.add_middleware(LocalBoundary,settings=settings)
 
@@ -139,7 +143,8 @@ def run_service(settings,*,parent_watch=False,instance_id=None):
     from .local_client import LocalServiceError
     if instance_id is not None and (not parent_watch or re.fullmatch('[0-9a-f]{32}',instance_id) is None):
         raise LocalServiceError('service_invalid_request')
-    config=uvicorn.Config(create_service(settings,instance_id=instance_id),host=settings.service.host,port=settings.service.port,
+    config=uvicorn.Config(create_service(settings,instance_id=instance_id,start_git_sync=not parent_watch),
+        host=settings.service.host,port=settings.service.port,
         loop='asyncio',http='h11',workers=1,reload=False,proxy_headers=False,
         access_log=False,log_level='warning',timeout_graceful_shutdown=settings.service.shutdown_timeout_seconds)
     server=uvicorn.Server(config)

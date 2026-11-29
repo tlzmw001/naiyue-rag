@@ -4,6 +4,7 @@ import time
 
 from ..runtime import ApplicationRuntime
 from ..core.errors import SettingsError
+from .knowledge_access import DocumentRead, read_snapshot
 from .resources import VersionResources
 from .control import checkpoint, RetrievalError
 
@@ -35,6 +36,8 @@ class RetrievalEngine:
         runtime = self._slots[slot]
         with runtime._operation(), self._resources.lease(runtime.manager):
             checkpoint()
+            if isinstance(query, DocumentRead):
+                return read_snapshot(runtime.manager, self.settings, query)
             return runtime._query_pipeline().query(query, **kwargs)
 
     def close_slot(self, slot):
@@ -53,6 +56,9 @@ class RetrievalEngine:
 
     def remove(self, document_id, *, expected_revision):
         return self._update('remove', document_id=document_id, expected_revision=expected_revision)
+
+    def ingest_git(self, **options):
+        return self._update('ingest_git', **options)
 
     def _update(self, operation, **kwargs):
         if not self._writer_lock.acquire(blocking=False):

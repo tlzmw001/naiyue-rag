@@ -1,0 +1,8 @@
+{"id":"mock004-history","family":"mock004","query":"列一下与这次改动有关的历史需求。","corpus_ref":"mock-v1-navigation","attachment_ref":"mock-req-004"}
+{"id":"mock004-modules","family":"mock004","query":"这次算哪个模块的需求？还牵涉谁？","corpus_ref":"mock-v1-navigation","attachment_ref":"mock-req-004"}
+{"id":"mock004-cases","family":"mock004","query":"哪些旧用例能复用？说明为什么。","corpus_ref":"mock-v1-navigation","attachment_ref":"mock-req-004"}
+{"id":"mock004-rule","family":"mock004","query":"旧用例 TC-05 在这次改动后要改哪些预期，哪些要保留？","corpus_ref":"mock-v1-navigation","attachment_ref":"mock-req-004"}
+{"id":"mock004-mixed","family":"mock004","query":"先列相关历史需求，重点解释校准怎么变。","corpus_ref":"mock-v1-navigation","attachment_ref":"mock-req-004"}
+{"id":"mock-q04","family":"mock-prediction-q04","query":"联合模型在 GPU 上怎样分配显存，显存不足时的自动降级阈值是多少？","corpus_ref":"mock-v1-navigation"}
+{"id":"ebt120-cases","family":"ebt120","query":"For requirement 120, which events do the existing test cases verify, and how are they tested?","corpus_ref":"ebt-test-cases","attachment_ref":"ebt-req-120"}
+{"id":"safa520-history","family":"safa520","query":"Which previous requirement was this design associated with, and which acceptance tests were available for that requirement at that time?","corpus_ref":"safa-v0","attachment_ref":"safa-v1-uav-520"}
