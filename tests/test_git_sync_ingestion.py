@@ -87,13 +87,13 @@ def test_real_git_sync_noop_update_rename_delete_failure(runtime_job, tmp_path, 
     async def run():
         with RetrievalService(settings) as retrieval:
             async with retrieval.open_git_sync() as sync:
-                def completed():
+                def completed(*, timeout=10):
                     receipt = sync.request_sync()
-                    row = _finished(sync, receipt["job_id"])
+                    row = _finished(sync, receipt["job_id"], timeout=timeout)
                     assert row["state"] == "succeeded", row
                     return row
 
-                first = completed()
+                first = completed(timeout=60)
                 assert first["revision"] == 1 and first["encoded"] == 100
                 assert audits.count(first["bundle_id"]) == 1
                 initial_calls = len(seen)

@@ -46,14 +46,40 @@ def test_two_processes_join_one_task(tmp_path):
     assert [child.exitcode for child in children] == [0, 0]
 
 
-def _finished(sync, job_id):
-    until = time.monotonic() + 10
+def _finished(sync, job_id, *, timeout=10):
+    until = time.monotonic() + timeout
+    row = {}
     while time.monotonic() < until:
         row = sync.status(job_id)
         if row["state"] in {"succeeded", "failed", "interrupted"}:
             return row
         time.sleep(.01)
-    raise AssertionError("sync did not finish")
+    raise AssertionError(
+        f"sync did not finish after {timeout}s: job_id={job_id} state={row.get('state')} "
+        f"stage={row.get('stage')} error_code={row.get('error_code')}"
+    )
+
+
+def test_wait_for_cold_sync_allows_progress_after_default_deadline(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import pytest
+
+    clock = [0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", lambda _: clock.__setitem__(0, clock[0] + 11))
+    status = Mock(side_effect=[
+        {"state": "running", "stage": "index", "error_code": None},
+        {"state": "succeeded"},
+    ])
+    sync = SimpleNamespace(status=status)
+    assert _finished(sync, "cold", timeout=60)["state"] == "succeeded"
+    assert clock[0] == 11
+    clock[0] = 0
+    status.reset_mock(side_effect=True)
+    status.return_value = {"state": "running", "stage": "index", "error_code": None}
+    with pytest.raises(AssertionError, match="job_id=cold state=running stage=index error_code=None"):
+        _finished(sync, "cold")
 
 
 def test_schedule_default_and_shared_due(tmp_path):
