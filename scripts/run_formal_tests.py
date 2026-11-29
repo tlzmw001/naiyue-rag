@@ -1,4 +1,5 @@
 """Independent formal regression selection; retained experiment tests run locally."""
+import argparse
 from pathlib import Path
 import subprocess
 import sys
@@ -112,8 +113,25 @@ test_storage_bundle_wiring.py
 """.split()
 
 
-if __name__=='__main__':
-    root=Path(__file__).resolve().parents[1]
-    assert len(FORMAL)==len(set(FORMAL)) and all((root/'tests'/name).is_file() for name in FORMAL)
-    selected=['tests/'+name for name in FORMAL]
-    raise SystemExit(subprocess.call([sys.executable,'-m','pytest','-q','--tb=short',*selected],cwd=root))
+def formal_shard(number, total):
+    if not 1 <= number <= total <= len(FORMAL):
+        raise ValueError("invalid formal test shard")
+    return FORMAL[number - 1::total]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shard", type=int, default=1)
+    parser.add_argument("--shards", type=int, default=1)
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    assert len(FORMAL) == len(set(FORMAL)) and all((root / "tests" / name).is_file() for name in FORMAL)
+    try:
+        selected = formal_shard(args.shard, args.shards)
+    except ValueError as error:
+        parser.error(str(error))
+    options = ["--maxfail=1"] if args.shards > 1 else []
+    raise SystemExit(subprocess.call([
+        sys.executable, "-m", "pytest", "-q", "--tb=short", "--durations=20", *options,
+        *["tests/" + name for name in selected],
+    ], cwd=root))

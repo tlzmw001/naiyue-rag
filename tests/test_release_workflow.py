@@ -94,13 +94,22 @@ def test_tag_is_the_only_publish_trigger_and_oidc_is_job_scoped():
     assert any(name.startswith('pypa/gh-action-pypi-publish@') for name in actions)
     assert not any(name.startswith('actions/checkout@') for name in actions)
     assert not any('run' in step for step in upload['steps'])
-    assert 'guard' in flow['jobs']['validate']['needs']
+    validate=flow['jobs']['validate']
+    assert validate['needs']==['guard'] and validate['permissions']['actions']=='read'
+    assert 'uses' not in validate
+    download=next(step['run'] for step in validate['steps'] if step.get('name')=='Download the exact successful main candidate')
+    assert all(value in download for value in ('--branch main','--event push','--commit "$commit"',
+        'select-run','gh run download "$run_id"','cmp - SHA256SUMS','release_tools.py artifacts'))
     assert flow['jobs']['verify-public']['needs']==['validate','publish']
+    assert any('--install-only' in step.get('run','') for step in flow['jobs']['verify-public']['steps'])
 
 
 def test_all_platforms_install_the_same_built_artifacts():
     flow=load_workflow('package-validation.yml');jobs=flow['jobs']
-    assert 'workflow_call' in flow['on'] and 'branches' in flow['on']['push']
+    assert flow['on']['push']['branches']==['main']
+    assert jobs['pull-request-checks']['if']=="github.event_name == 'pull_request'"
+    assert jobs['formal-regression']['if']=="github.event_name != 'pull_request'"
+    assert jobs['formal-regression']['strategy']['matrix']['shard']==['1','2','3']
     install=jobs['installed-artifact'];assert install['needs']==['build']
     assert install['strategy']['matrix']['os']==['ubuntu-24.04','windows-2022','macos-15']
     assert any(step.get('uses','').startswith('actions/download-artifact@') for step in install['steps'])
@@ -164,3 +173,26 @@ def test_auditor_supports_future_versions_but_requires_the_requested_one(tmp_pat
             stream.writestr('naiyue_rag/'+name,'synthetic archive fixture')
     assert audit(wheel,'1.2.3')['version']=='1.2.3'
     with pytest.raises(AssertionError):audit(wheel,'1.2.4')
+
+def test_select_main_run_rejects_other_commits_events_and_unsuccessful_runs():
+    select_main_run=tools()['select_main_run']
+    commit='a'*40
+    candidate=dict(databaseId=11,headSha=commit,headBranch='main',conclusion='success',event='push')
+    rejected=[candidate|change for change in (
+        dict(headSha='b'*40),dict(headBranch='feature'),dict(event='pull_request'),
+        dict(event='workflow_dispatch'),dict(conclusion='failure'),dict(databaseId='11'),
+    )]
+    assert select_main_run(rejected+[candidate],commit)==11
+    with pytest.raises(ValueError,match='^release_main_run_missing$'):
+        select_main_run(rejected,commit)
+
+
+def test_formal_shards_cover_every_file_exactly_once():
+    runner=runpy.run_path(str(ROOT/'scripts/run_formal_tests.py'))
+    files=runner['FORMAL']
+    shard=runner['formal_shard']
+    assert shard(1,1)==files
+    assert sorted(item for n in (1,2,3) for item in shard(n,3))==sorted(files)
+    assert all(shard(n,3) for n in (1,2,3))
+    with pytest.raises(ValueError,match='invalid formal test shard'):
+        shard(4,3)

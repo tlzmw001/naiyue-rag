@@ -153,3 +153,5 @@
 Spec0009已按“继续”进入部分实现，3模块/4测试、标准HTTP19/缓存6 passed；真实SDK＋模拟HTTP集成连续三次未通过，当前replay mode缺graph_run触发完整配置校验。按AGENTS停止源码调试，父入口/真实小探针/全库/无Key重放未完成，新模型请求0。唯一下一步修配置边界并让原失败测试通过，不把前轮368或局部绿灯当本轮完成。
 
 Spec0009现已实际收尾：4模块/5测试/原前缀接线，410 passed in39.95s；真实小探针/两scope图与四题已验证。首live审计单值覆盖bug失败保留，修复后完整产物标engineering_revalidation，仅追加Q03两请求，累计112 HTTP/用量；标准无Keyreplay attempts0、结果/评价字节相同。B1 Q01同B0、Q02召回退化，保留失败与源绑定证据，唯一下一步五组首期路线取舍。
+
+[Spec0079 · CI 分片与发布制品复用](0079-ci-release-artifact-reuse.md)

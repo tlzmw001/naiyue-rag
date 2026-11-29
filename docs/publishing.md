@@ -1,6 +1,6 @@
 # 标签发布与PyPI配置
 
-发布入口是`.github/workflows/publish-pypi.yml`。推送版本标签后，GitHub Actions先验证版本与许可证、构建一次wheel/sdist、用同一wheel完成三平台安装验收和正式回归，再自动上传PyPI；上传后检查公开文件SHA256并从公共PyPI新建环境安装验证。
+发布入口是 `.github/workflows/publish-pypi.yml`。推送 main 后，Package validation 构建 wheel 和 sdist，使用同一 wheel 完成三平台安装验收和三个正式回归分片。推送标签后，GitHub Actions 核对版本、许可证与提交，从成功的同提交 main 运行下载并验证制品，然后上传 PyPI。上传后核对公开文件 SHA-256，并从公共 PyPI 新建环境检查安装、依赖与 CLI 版本。
 
 本页记录0.1.0首发的配置与验证步骤。版本号和项目 MIT 许可证已在源码确定；PyPI账户配置、发布标签和远端流水线仍须按本页逐项核对，不能把本地构建当作公开发布。
 
@@ -34,9 +34,9 @@ pending publisher会在首次成功上传时创建项目，并转为常规publis
 
 将Deployment branches and tags设为Selected branches and tags，添加**Tag**规则`v*`。不添加普通分支规则。若希望推送标签后全自动发布，保持Required reviewers关闭；自行添加审核人后，发布会等待审批。
 
-工作流只在publish job授予`id-token: write`，其他job仅有`contents: read`。发布job不checkout代码、不执行构建脚本，只下载已验收制品并调用固定提交版本的官方PyPA上传action。账号密码、模型Key和知识库材料都不进入发布配置。
+工作流默认使用 `contents: read`。`validate` 作业另有 `actions: read`，用于读取对应 main 验证的制品。只有 `publish` 作业获得 `id-token: write`，它下载已验收制品并调用固定提交版本的官方 PyPA 上传 action。账号密码、模型 Key 和知识库材料都不进入发布配置。
 
-`main`分支push、PR和手动Package validation只执行验证；它们不能触发PyPI上传。发布workflow只有`push.tags: v*`入口。标签流水线目前只负责PyPI；本地 Embedding 模型作为同标签的 GitHub Release 附件单独完成，不能把PyPI上传成功当作完整本地模型交付。
+`main` 推送与手动触发运行完整 Package validation，PR 运行快速验证。这些入口只执行验证；它们不能触发PyPI上传。发布workflow只有`push.tags: v*`入口。标签流水线目前只负责PyPI；本地 Embedding 模型作为同标签的 GitHub Release 附件单独完成，不能把PyPI上传成功当作完整本地模型交付。
 
 ## 4. 首个标签之前
 
@@ -44,7 +44,7 @@ pending publisher会在首次成功上传时创建项目，并转为常规publis
 
 1. `naiyue_rag/_version.py`是唯一版本来源。将其改为要发布的正式版本，标签必须精确对应`vX.Y.Z`，比如源码`0.1.0`对应`v0.1.0`。
 2. 核对根目录`LICENSE`与pyproject.toml的`project.license="MIT"`、`project.license-files=["LICENSE"]`一致，并确认两种分发包都包含许可证。
-3. 将本次源码、README、配置模板、Spec、测试和工作流一同提交，先让分支CI通过。标签所指commit须已包含在`origin/main`历史中。
+3. 将本次源码、README、配置模板、Spec、测试和工作流一同提交，先让该提交的 main push CI 通过。标签所指提交须已包含在 `origin/main` 历史中，并能从成功运行下载 `distributions`。
 4. 核对PyPI publisher与GitHub pypi环境字段，取得本次真实版本的发布授权后，再创建和推送标签。
 
 首版只接受`vX.Y.Z`稳定版标签；预发布标签格式待需要时扩展，不通过重命名文件绕过版本检查。
@@ -61,17 +61,18 @@ git push origin v0.1.0
 ## 5. 标签触发后的流水线
 
 ```text
-推送vX.Y.Z
-  → guard：版本精确匹配、许可证存在、commit属于main历史
-  → validate：构建一次、归档审计、Twine、三平台同一wheel验收、正式回归
+推送 main → 构建、归档审计、Twine、三平台安装、三个并行正式回归分片
+推送 vX.Y.Z
+  → guard：版本精确匹配、许可证存在、提交属于 main 历史
+  → validate：下载同提交的成功 main 制品，核对 wheel/sdist 的摘要与元数据
   → publish：pypi环境 + OIDC，上传已验收的同一wheel/sdist
-  → verify-public：核对PyPI文件名/SHA256，从公共PyPI安装并执行CLI/原生闭环
+  → verify-public：核对PyPI文件名/SHA256，从公共 PyPI 安装并检查依赖和 CLI 版本
   → model-release：人工核对本地GGUF摘要与许可，创建同标签GitHub Release并附三个模型文件，核对公开下载
 ```
 
 三平台矩阵为ubuntu-24.04/x86_64、windows-2022/x86_64和macos-15/arm64，Python3.12。只有全部验证job成功才进入publish；当前没有远端CI或OIDC执行证据，文件存在不算发布成功。
 
-发布action固定为PyPA v1.14.3对应的提交`7245906fb61fa33a13554f9d5fb856fe61758086`。不配置password、不使用长期Token，不开启skip-existing。普通CI和标签发布复用同一验证工作流，具体制品名由源码版本生成，不写死候选版本。
+发布action固定为PyPA v1.14.3对应的提交`7245906fb61fa33a13554f9d5fb856fe61758086`。不配置password、不使用长期Token，不开启skip-existing。标签发布复用同一提交的 main 制品，具体文件名由源码版本生成。制品保留 7 天。若下载失败且制品已过期，可重跑对应 main 运行的所有作业，等检查全绿再重跑尚未上传的标签流水线。
 
 ## 6. 本地可执行的预检
 

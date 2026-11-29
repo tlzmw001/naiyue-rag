@@ -112,6 +112,18 @@ def verify_index(dist,version,index_url,timeout):
         if remaining>0:time.sleep(min(3,remaining))
 
 
+def select_main_run(runs, commit):
+    if not re.fullmatch(r'[0-9a-f]{40}', commit):
+        raise ValueError('release_commit_invalid')
+    for run in runs:
+        if (run['headSha'] == commit and run['headBranch'] == 'main'
+                and run['event'] == 'push' and run['conclusion'] == 'success'):
+            run_id = run['databaseId']
+            if type(run_id) is int and run_id > 0:
+                return run_id
+    raise ValueError('release_main_run_missing')
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__);commands=parser.add_subparsers(dest='command',required=True)
     version=commands.add_parser('version');version.add_argument('--tag',default='');version.add_argument('--github-output',type=Path)
@@ -119,8 +131,11 @@ def main(argv=None):
     artifacts.add_argument('--version',required=True);artifacts.add_argument('--github-output',type=Path)
     verify=commands.add_parser('verify-index');verify.add_argument('--dist',type=Path,required=True);verify.add_argument('--version',required=True)
     verify.add_argument('--index-url',default='https://pypi.org/pypi');verify.add_argument('--timeout-seconds',type=float,default=180)
+    select=commands.add_parser('select-run');select.add_argument('--commit',required=True)
     args=parser.parse_args(argv)
     try:
+        if args.command=='select-run':
+            print(select_main_run(json.load(sys.stdin),args.commit));return 0
         if args.command=='version':result=artifact_names(check_release(ROOT,args.tag) if args.tag else source_version())
         elif args.command=='artifacts':result=release_artifacts(args.dist,args.version)
         else:
@@ -132,7 +147,7 @@ def main(argv=None):
         print(json.dumps(result));return 0
     except Exception as error:
         allowed={'release_tag_invalid','release_version_invalid','release_version_mismatch','release_license_missing',
-                 'release_artifacts_invalid','release_registry_invalid_request','release_registry_unavailable','release_registry_mismatch'}
+                 'release_commit_invalid','release_main_run_missing','release_artifacts_invalid','release_registry_invalid_request','release_registry_unavailable','release_registry_mismatch'}
         code=str(error) if type(error) is ValueError and str(error) in allowed else 'release_check_failed'
         print(json.dumps({'error':{'code':code}}),file=sys.stderr);return 2
 

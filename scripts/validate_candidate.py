@@ -15,6 +15,7 @@ def main():
     source.add_argument('--wheel',type=Path);source.add_argument('--package-version')
     parser.add_argument('--expected-version');parser.add_argument('--index-url',default='https://pypi.org/simple')
     parser.add_argument('--venv',type=Path,required=True)
+    parser.add_argument('--install-only',action='store_true',help='Check the public install, dependencies and CLI version')
     args=parser.parse_args();target=args.venv.resolve()
     if target.exists():parser.error('venv path must be new')
     if args.wheel is not None:
@@ -33,6 +34,13 @@ def main():
     script=Path(__file__).with_name('installed_smoke.py').resolve()
     env=dict(os.environ);env.pop('PYTHONPATH',None)
     with tempfile.TemporaryDirectory(prefix='nyr-away-from-source-') as folder:
+        if args.install_only:
+            command=python.with_name('nyr.exe' if os.name=='nt' else 'nyr')
+            output=subprocess.check_output([str(command),'--version'],cwd=folder,env=env,text=True,timeout=90)
+            if output.strip()!='nyr '+version:
+                raise ValueError('installed CLI version mismatch')
+            print(output.strip())
+            return
         subprocess.run([str(python),'-I',str(script),'--expected-version',version],cwd=folder,env=env,check=True)
 
 
