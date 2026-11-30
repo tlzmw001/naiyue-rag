@@ -35,6 +35,7 @@ async def open_knowledge_agent(settings, model_id, *, capture_candidates=False, 
                                       **settings.agent.parameters())
         stack.push_async_callback(agent.aclose)
         if serve_git_sync:
+            retrieval.start_warmup("mcp")
             sync = await stack.enter_async_context(retrieval.open_git_sync())
             yield agent, archive_status, sync
         else:

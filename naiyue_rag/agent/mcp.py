@@ -19,7 +19,10 @@ from pydantic import UUID4
 from starlette.responses import JSONResponse
 
 from ..core.application_settings import DEFAULT_MCP_HOST, MCPSettings, load_application_settings
+from ..core.errors import StorageError
 from ..storage.git_sync_store import SyncError
+from ..serving.control import RetrievalError
+from ..serving.warmup import pin_empty
 from .host import open_knowledge_agent
 
 LOGGER = logging.getLogger(__name__)
@@ -107,8 +110,13 @@ def _error(code):
     return CallToolResult(content=[TextContent(type="text", text=code)], is_error=True)
 
 
-def _answer(result, request_id, archive_status):
-    sources = result["sources"]
+def _answer(result, request_id, archive_status, repository_paths=None):
+    paths = repository_paths or {}
+    sources = [
+        ({"title": item["title"], "path": paths[item["source_path"]]}
+         if item["source_path"] in paths else {"title": item["title"]})
+        for item in result.get("selected_sources", ())
+    ]
     output = {
         "task_id": result["task_id"], "request_id": request_id, "answer": result["answer"],
         "revision": result["revision"], "archive_status": result.get("archive_status", archive_status),
@@ -148,7 +156,7 @@ def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None, host
         timeout_seconds: float | None = None, request_id: UUID4 | None = None,
     ) -> CallToolResult:
         """查证共享知识库并返回带来源的答案。需要主动取消时，调用前自行生成 request_id。"""
-        agent, archive_status, active, _, monitor = ctx.request_context.lifespan_context
+        agent, archive_status, active, sync, monitor = ctx.request_context.lifespan_context
         key = str(request_id or uuid4())
         attempt = monitor.start(key) if monitor else None
         outcome, code = "failed", "agent_request_failed"
@@ -158,8 +166,26 @@ def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None, host
                 outcome, code = "rejected", "agent_request_in_use"
                 return _error(code)
             try:
-                task = agent.submit(question, attachment=attachment, expected_revision=expected_revision,
-                                    timeout_seconds=timeout_seconds, upstream_call_id=key)
+                admit = getattr(agent, "admit_mcp", None)
+                empty = await admit(question, attachment, timeout_seconds) if admit else False
+                if key in active:
+                    outcome, code = "rejected", "agent_request_in_use"
+                    return _error(code)
+                pin = pin_empty.set(empty)
+                try:
+                    task = agent.submit(question, attachment=attachment, expected_revision=expected_revision,
+                                        timeout_seconds=timeout_seconds, upstream_call_id=key)
+                finally:
+                    pin_empty.reset(pin)
+            except RetrievalError as exc:
+                outcome, code = "rejected", exc.code
+                if exc.detail is None:
+                    return _error(code)
+                return CallToolResult(content=[TextContent(type="text", text=exc.detail["message"])],
+                                      structured_content={"error": exc.detail}, is_error=True)
+            except StorageError as exc:
+                outcome, code = "rejected", exc.code
+                return _error(code)
             except (ValueError, RuntimeError) as exc:
                 outcome = "rejected"
                 code = str(exc) if str(exc) in _PUBLIC_ERRORS else "agent_invalid_request"
@@ -170,9 +196,22 @@ def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None, host
                 monitor.accept(attempt[0], key, attempt[1], task.task_id)
             try:
                 result = await task.result()
+                selected = result.get("selected_sources", ())
                 output.update(archive_status=result.get("archive_status", archive_status),
-                              source_count=len(result["sources"]))
-                reply = _answer(result, key, archive_status)
+                              source_count=len(selected))
+                paths = {}
+                deadline = getattr(task, "deadline", None)
+                if sync is not None and selected and (deadline is None or asyncio.get_running_loop().time() < deadline):
+                    try:
+                        async with asyncio.timeout_at(deadline):
+                            paths = await asyncio.to_thread(
+                                sync.repository_paths, result["revision"], result.get("bundle_id"),
+                                [item["source_path"] for item in selected],
+                            )
+                    except (OSError, ValueError) as exc:
+                        LOGGER.warning("mcp_repository_paths_failed task_id=%s error_type=%s",
+                                       task.task_id, type(exc).__name__)
+                reply = _answer(result, key, archive_status, paths)
                 if reply.is_error:
                     code = "agent_answer_limit"
                 else:
@@ -258,6 +297,11 @@ def main():
 
         def monitor_factory(agent):
             return Monitor(settings, args.model, agent.monitor_snapshot)
+
+    # The MCP SDK configures root logging during app construction.
+    httpx_logger = logging.getLogger("httpx")
+    if httpx_logger.level == logging.NOTSET:
+        httpx_logger.setLevel(logging.WARNING)
 
     app = create_mcp_app(lambda: open_knowledge_agent(settings, args.model, serve_git_sync=True), token=token,
                          max_request_bytes=settings.service.max_request_bytes, sync_token=sync_token,

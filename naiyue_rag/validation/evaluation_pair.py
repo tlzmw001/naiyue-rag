@@ -13,7 +13,8 @@ from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langsmith import tracing_context
 
 from ..agent.model import open_agent_model
-from ..agent.runtime import KnowledgeAgentService, validate_answer_protocol
+from ..agent.runtime import KnowledgeAgentService
+from ..agent.sources import finalize_answer, remember_titles
 from ..serving import RetrievalService
 from ..serving.knowledge_access import LocalKnowledgeAccess
 from ..storage.index_catalog import IndexCatalog
@@ -159,7 +160,7 @@ async def paired(settings, corpus_file, corpus, active, task, model_id, catalog,
                                       trace_configuration=meta["configuration"], model_input_observer=observe)
         stack.push_async_callback(agent.aclose)
 
-        async def single(material, counts):
+        async def single(material, counts, evidence):
             if len(question.encode()) + len(material.encode()) > budgets["max_input_bytes"]:
                 raise EvaluationError("agent_input_limit")
             message = HumanMessage(content=json.dumps(dict(question=question, attachment=material), ensure_ascii=False))
@@ -167,21 +168,20 @@ async def paired(settings, corpus_file, corpus, active, task, model_id, catalog,
             with tracing_context(enabled=False):
                 response = await model.ainvoke([SystemMessage(content=prompt + "\n" + skill), message])
             counts.update(model_responses=1, usage=response.usage_metadata)
-            if not response.text.strip():
-                raise EvaluationError("agent_empty_answer")
-            if len(response.text.encode()) > budgets["max_answer_bytes"]:
-                raise EvaluationError("agent_answer_limit")
-            validate_answer_protocol(response.text)
-            return dict(run_status="completed", answer=response.text, usage=response.usage_metadata,
+            titles = {}
+            remember_titles(titles, "search_knowledge", {"evidence": evidence})
+            return dict(run_status="completed", usage=response.usage_metadata,
+                        **finalize_answer(response.text, titles, budgets["max_answer_bytes"]),
                         archive_status="not_applicable")
 
         async def multi():
             handle = agent.submit(question, attachment=shared, expected_revision=active["revision"],
-                                  timeout_seconds=seconds, upstream_run_id=meta["run_id"], **filters)
+                                  timeout_seconds=seconds, upstream_run_id=meta["run_id"],
+                                  trusted_seed=content["evidence"], **filters)
             meta["agent_task_id"] = handle.task_id
             return await handle.result()
 
-        arms = [("single", lambda: single(shared, single_counts)), ("multi", multi)]
+        arms = [("single", lambda: single(shared, single_counts, content["evidence"])), ("multi", multi)]
         if int(digest(task["id"])[-1], 16) % 2:
             arms.reverse()
         outcomes = {}
@@ -207,8 +207,9 @@ async def paired(settings, corpus_file, corpus, active, task, model_id, catalog,
                     ("source_path", "source_sha256", "start_char", "end_char")), sources, entry["quote"])
             meta["reference_sha256"] = sha(raw)
             write_json(path / "reference.json", await attempt(
-                lambda: single(attachment + "\n\n" + "\n\n".join(item["quote"] for item in excerpts),
-                               dict(model_attempts=0)), seconds))
+                lambda: single(attachment + "\n\n" + json.dumps([{key: item[key] for key in ("source_path", "quote")}
+                                            for item in excerpts], ensure_ascii=False),
+                               dict(model_attempts=0), excerpts), seconds))
         write_rows(path / "observations.jsonl", observations)
 
     if writer and meta.get("agent_task_id"):

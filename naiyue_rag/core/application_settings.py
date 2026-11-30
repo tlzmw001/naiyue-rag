@@ -78,6 +78,21 @@ class MonitoringSettings:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class WarmupSettings:
+    enabled: bool = True
+    initial_estimate_seconds: int = 1200
+
+    def __post_init__(self):
+        if type(self.enabled) is not bool or not _positive(self.initial_estimate_seconds):
+            raise ValueError("warmup_invalid_settings")
+        if not _seconds(self.initial_estimate_seconds):
+            raise ValueError("warmup_invalid_settings")
+
+    def to_dict(self):
+        return asdict(self)
+
+
 @dataclass(frozen=True,repr=False)
 class ServiceSettings:
     host:str
@@ -160,6 +175,8 @@ class ApplicationSettings:
     agent:AgentSettings=field(default_factory=AgentSettings)
     monitoring:MonitoringSettings=field(default_factory=MonitoringSettings)
 
+    warmup:WarmupSettings=field(default_factory=WarmupSettings)
+
     def to_dict(self):
         result=dict(config_version=1,paths=dict(data_root=self.data_root,knowledge_base_root=self.knowledge_base_root),
             models_file=self.models_file,**{name:getattr(self,name).to_dict() for name in
@@ -167,6 +184,7 @@ class ApplicationSettings:
         if self.git_sync is not None:result['git_sync']=self.git_sync.to_dict()
         if self.agent != AgentSettings():result['agent']=self.agent.to_dict()
         if self.monitoring != MonitoringSettings():result['monitoring']=self.monitoring.to_dict()
+        if self.warmup != WarmupSettings():result['warmup']=self.warmup.to_dict()
         return result
 
 
@@ -178,6 +196,7 @@ def _assemble(source,raw):
     if 'timeout_seconds' in agent_raw and agent_raw['timeout_seconds'] is None:raise ValueError()
     agent=AgentSettings(**agent_raw)
     monitoring=MonitoringSettings(**raw.pop('monitoring',{}))
+    warmup=WarmupSettings(**raw.pop('warmup',{}))
     retrieval=RetrievalSettings.from_dict(raw.pop('retrieval',RetrievalSettings().to_dict()))
     trace=TraceSettings(**raw.pop('trace',{}))
     git_sync=GitSyncSettings.from_dict(raw.pop('git_sync'),source.parent) if 'git_sync' in raw else None
@@ -204,7 +223,7 @@ def _assemble(source,raw):
         SparseEncodingSettings.from_dict(sparse),StorageSettings.from_dict(storage),
         ChromaSettings.from_dict(raw['chroma']),BM25Settings.from_dict(raw['bm25']),
         HybridSettings.from_dict(raw['hybrid']),RerankSelection(backend,model,RerankSettings(enabled=backend!='none',**rerank)),
-        EvidenceSettings.from_dict(raw['evidence']),retrieval,trace,git_sync,mcp,agent,monitoring)
+        EvidenceSettings.from_dict(raw['evidence']),retrieval,trace,git_sync,mcp,agent,monitoring,warmup)
 
 
 def load_application_settings(config_path=None):

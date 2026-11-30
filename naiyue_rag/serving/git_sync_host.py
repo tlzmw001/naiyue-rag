@@ -64,6 +64,7 @@ class GitIngestion:
                 job.publishing(base, identity, result, {
                     "source": source_identity, "build": self.build, "commit": sha,
                     "manifest": manifest, "active": identity,
+                    "source_directory": self.git.settings.source_directory,
                 })
                 return result
 

@@ -123,10 +123,19 @@ async function overview() {
       const resource = latest && metrics(Object.entries(latest.load).filter(([key]) => LABELS[key]).map(([key, value]) =>
         [label(key), value == null ? null : key === "cpu_percent" ? value.toFixed(1) + "%" :
           key === "rss_bytes" ? (value / 1048576).toFixed(1) + " MiB" : value]));
+      const warmup = latest?.load?.warmup;
+      const warmupStatus = warmup && metrics([
+        ["预热状态", ({disabled: "已关闭", warming: "正在预热", ready: "可检索",
+          empty: "暂无活动索引", failed: "预热失败", stopping: "正在停止"})[warmup.state]],
+        ["当前阶段", ({index: "索引", slots: "检索槽"})[warmup.stage]],
+        ["检索槽", warmup.slots_ready + " / " + warmup.slots_total],
+        ["建议重试", warmup.retry_after_seconds == null ? null : Math.ceil(warmup.retry_after_seconds / 60) + " 分钟后"],
+        ["诊断码", warmup.cause_code]
+      ]);
       const settings = latest && el("details", {class: "details"}, el("summary", {}, "本实例生效参数"),
         el("pre", {}, JSON.stringify(latest.settings, null, 2)));
       content.replaceChildren(stats, status, panel("请求量与未成功数", graph), panel("分段 P95 耗时", latency),
-        panel("当前负载", resource ?? empty("暂无数据"), settings),
+        panel("当前负载", resource ?? empty("暂无数据"), warmupStatus, settings),
         panel("慢请求与失败请求", data.slow.length ? rows(data.slow) : empty("该时间窗暂无记录")));
     } catch (error) {
       if (error.name !== "AbortError") message.replaceChildren(errorMessage(error));

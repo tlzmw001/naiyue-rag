@@ -1,6 +1,7 @@
 """Single-query orchestration; no retrieval, scope policy, rewriting or client ownership."""
 import logging
 import time
+from ..core.candidate_trace import observe_stage
 from ..core.encoding_settings import validate_encoding_settings
 from ..core.encoding_types import fail_encoding,text_sha
 from ..core.query_encoding_types import QueryEncodingResult
@@ -73,5 +74,16 @@ class QueryEncoder:
         except Exception as error:
             code=safe_code(error.code if isinstance(error,EncodingError) else None)
             report=observations.snapshot(status='failed',stage=stage,code=code).to_dict()
+            request = report["batches"][0]["request_report"] if report["batches"] else None
+            diagnostic = dict(stage=stage, error_code=code,
+                              attempted_requests=request["attempted_requests"] if request else 0,
+                              http_status=request["http_status"] if request else None)
+            transport_type = getattr(error, "transport_error_type", None)
+            if transport_type is not None:
+                diagnostic["transport_error_type"] = transport_type
+            try:
+                observe_stage("query_encoding_failed", state="failed", data=diagnostic)
+            except Exception:
+                LOGGER.warning("query_encoding_diagnostic_failed")
             LOGGER.error('query_encoding_failed stage=%s code=%s',stage,code)
             raise EncodingJobError(code,report) from None

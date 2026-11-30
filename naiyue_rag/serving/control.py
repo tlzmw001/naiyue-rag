@@ -12,9 +12,10 @@ _CURRENT = ContextVar('nyr_retrieval_control', default=None)
 class RetrievalError(ValueError):
     CODES = {'retrieval_timeout', 'retrieval_cancelled', 'retrieval_overloaded', 'retrieval_closed',
              'retrieval_shutdown_timeout', 'retrieval_invalid_request', 'retrieval_worker_failed',
-             'retrieval_resources_changed', 'retrieval_cleanup_failed', 'retrieval_update_busy'}
+             'retrieval_warming_up', 'retrieval_warmup_failed', 'retrieval_resources_changed', 'retrieval_cleanup_failed', 'retrieval_update_busy'}
 
-    def __init__(self, code):
+    def __init__(self, code, *, detail=None):
+        self.detail = detail
         self.code = code if code in self.CODES else 'retrieval_worker_failed'
         super().__init__(self.code)
 

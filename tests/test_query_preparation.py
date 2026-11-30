@@ -3,6 +3,7 @@ import copy
 from dataclasses import replace
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import pytest
 from naiyue_rag import QueryEncoder
 from naiyue_rag.core.errors import EncodingError,StorageError,EmbeddingExecutionError
@@ -71,6 +72,31 @@ def test_none_scope_exclusions_and_explicit_empty(job):
         assert empty.status=='empty_scope' and empty.active==active and empty.document_ids==empty.chunk_ids==[]
         assert empty.encoding is None and len(dense.calls)==before
         assert [s['stage'] for s in empty.trace_report['stages']]==['request','resources']
+
+
+def test_scope_does_not_rehash_all_document_ids_for_each_chunk(job):
+    pipeline, *_ = job
+    document_hashes = 0
+
+    class DocumentId(str):
+        def __hash__(self):
+            nonlocal document_hashes
+            document_hashes += 1
+            return super().__hash__()
+
+    documents = [SimpleNamespace(id=DocumentId(name)) for name in ('b', 'a')]
+    request = SimpleNamespace(scope_document_ids=None, exclude_document_ids=[])
+
+    def measure(count):
+        nonlocal document_hashes
+        chunks = [SimpleNamespace(id=str(i), source_ref='a') for i in range(count)]
+        document_hashes = 0
+        docs, matches = pipeline._scope(request, SimpleNamespace(documents=documents, chunks=chunks))
+        assert docs == ['a', 'b']
+        assert matches == sorted(c.id for c in chunks)
+        return document_hashes
+
+    assert measure(64) == measure(1)
 
 
 @pytest.mark.parametrize('args',[{'scope_document_ids':[MISSING]},{'exclude_document_ids':[MISSING]}])

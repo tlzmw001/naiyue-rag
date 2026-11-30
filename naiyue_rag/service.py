@@ -61,16 +61,20 @@ class LocalBoundary:
         except Exception as error:
             status,result=error_response(error)
             LOGGER.error('service_request_failed code=%s',result['error']['code'])
-            if not started:await JSONResponse(result,status_code=status)(scope,buffered,send)
+            retry = result['error'].get('retry_after_seconds')
+            headers = {'Retry-After': str(retry)} if retry is not None else None
+            if not started:await JSONResponse(result,status_code=status,headers=headers)(scope,buffered,send)
 
 
-def create_service(settings,*,runtime_factory=RetrievalService,instance_id=None,start_git_sync=True):
+def create_service(settings,*,runtime_factory=RetrievalService,instance_id=None,start_git_sync=True,start_warmup=False):
     instance_id=instance_id or uuid.uuid4().hex
     @asynccontextmanager
     async def lifespan(app):
         with runtime_factory(settings) as runtime:
             app.state.runtime=runtime
             app.state.identity=configuration_identity(settings,runtime.registry)
+            if start_warmup:
+                runtime.start_warmup("http")
             if start_git_sync and settings.git_sync is not None:
                 async with runtime.open_git_sync():
                     yield
@@ -84,8 +88,12 @@ def create_service(settings,*,runtime_factory=RetrievalService,instance_id=None,
         return dict(protocol=PROTOCOL_VERSION,instance_id=instance_id,config_identity=app.state.identity)
 
     @app.get('/v1/status')
-    async def status():
-        return app.state.runtime.status()
+    async def status(request: Request):
+        runtime = app.state.runtime
+        result = runtime.status()
+        if request.query_params.get("include") == "warmup" and hasattr(runtime, "warmup_status"):
+            result = result | {"warmup": runtime.warmup_status()}
+        return result
 
     async def wait_query(request,handle):
         async def disconnected():
@@ -114,7 +122,9 @@ def create_service(settings,*,runtime_factory=RetrievalService,instance_id=None,
             return JSONResponse({'error':{'code':'service_json_required'}},status_code=415)
         data=parse_request(await request.body(),operation)
         if operation=='query' and hasattr(request.app.state.runtime,'submit'):
-            return await wait_query(request,request.app.state.runtime.submit(**data))
+            runtime = request.app.state.runtime
+            handle = await runtime._submit_online(**data) if start_warmup else runtime.submit(**data)
+            return await wait_query(request, handle)
         return await run_in_threadpool(getattr(request.app.state.runtime,operation),**data)
 
     @app.post('/v1/documents')
@@ -143,7 +153,8 @@ def run_service(settings,*,parent_watch=False,instance_id=None):
     from .local_client import LocalServiceError
     if instance_id is not None and (not parent_watch or re.fullmatch('[0-9a-f]{32}',instance_id) is None):
         raise LocalServiceError('service_invalid_request')
-    config=uvicorn.Config(create_service(settings,instance_id=instance_id,start_git_sync=not parent_watch),
+    config=uvicorn.Config(create_service(settings,instance_id=instance_id,start_git_sync=not parent_watch,
+                                    start_warmup=not parent_watch),
         host=settings.service.host,port=settings.service.port,
         loop='asyncio',http='h11',workers=1,reload=False,proxy_headers=False,
         access_log=False,log_level='warning',timeout_graceful_shutdown=settings.service.shutdown_timeout_seconds)

@@ -14,7 +14,7 @@ def configuration_identity(settings,registry=None):
     registry=registry or load_model_registry(settings)
     management_settings = settings.to_dict()
     # The standalone MCP listener is outside the local management handshake.
-    for key in ('mcp', 'agent', 'monitoring'):
+    for key in ('mcp', 'agent', 'monitoring', 'warmup'):
         management_settings.pop(key, None)
     if 'git_sync' in management_settings:
         management_settings['git_sync'].pop('git_timeout_seconds', None)
@@ -59,7 +59,7 @@ def parse_request(body,operation):
 
 def error_response(error):
     if type(error) is RetrievalError:
-        detail={'code':error.code}
+        detail=error.detail or {'code':error.code}
         status={'retrieval_timeout':504,'retrieval_overloaded':429,'retrieval_cancelled':409,
             'retrieval_invalid_request':400,'retrieval_update_busy':409}.get(error.code,503)
     elif type(error) in (IngestionJobError,QueryJobError,RerankError,EvidenceError):

@@ -17,7 +17,9 @@ def valid_seconds(value):
     except OverflowError:return False
 
 
-def raise_execution_error(code,report):
+def raise_execution_error(code,report,*,transport_error_type=None):
     report['error_code']=code
     LOGGER.error('embedding_execution_failed code=%s',code)
-    raise EmbeddingExecutionError(code,report) from None
+    error = EmbeddingExecutionError(code,report)
+    error.transport_error_type = transport_error_type
+    raise error from None

@@ -30,7 +30,7 @@ nyr --help
 从 PyPI 安装当前版本：
 
 ```sh
-pip install --upgrade naiyue-rag==0.3.1
+pip install --upgrade naiyue-rag==0.3.2
 ```
 
 一次安装会装齐全部正式功能的运行依赖，包括 PyTorch、Transformers 和 Sentence Transformers。依赖包允许联网下载，模型权重需要另行显式准备。

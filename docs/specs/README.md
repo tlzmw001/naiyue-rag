@@ -155,3 +155,7 @@ Spec0009已按“继续”进入部分实现，3模块/4测试、标准HTTP19/�
 Spec0009现已实际收尾：4模块/5测试/原前缀接线，410 passed in39.95s；真实小探针/两scope图与四题已验证。首live审计单值覆盖bug失败保留，修复后完整产物标engineering_revalidation，仅追加Q03两请求，累计112 HTTP/用量；标准无Keyreplay attempts0、结果/评价字节相同。B1 Q01同B0、Q02召回退化，保留失败与源绑定证据，唯一下一步五组首期路线取舍。
 
 [Spec0079 · CI 分片与发布制品复用](0079-ci-release-artifact-reuse.md)
+
+[Spec0080 · 在线检索服务启动预热](0080-online-retrieval-startup-warmup.md)
+
+[Spec0081 · MCP 最终答复的文档来源](0081-mcp-selected-document-sources.md)

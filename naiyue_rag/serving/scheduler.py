@@ -10,6 +10,7 @@ import uuid
 
 from ..core.retrieval_settings import RetrievalSettings
 from .control import RequestControl, RetrievalError
+from .warmup import pin_empty
 
 LOGGER = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ class QueryHandle:
         self._args, self._kwargs = args, kwargs
         self._future = Future()
         self.control = RequestControl(deadline)
+        self.control.pin_empty = pin_empty.get()
         self._state = 'queued'
         self._started = False
         self._finished = threading.Event()
@@ -189,7 +191,7 @@ class Scheduler:
             return dict(closed=self._closed, executing=sum(h is not None for h in self._slots),
                         queued=len(self._queue), draining=sum(h is not None and h._future.done() for h in self._slots))
 
-    def close(self):
+    def close(self, *, deadline=None):
         if threading.current_thread() in self._workers:
             raise RetrievalError('retrieval_shutdown_timeout')
         with self._condition:
@@ -199,7 +201,8 @@ class Scheduler:
                 self._finish_caller(handle, 'retrieval_cancelled')
             self._prune()
             self._condition.notify_all()
-        deadline = time.monotonic() + self.settings.shutdown_timeout_seconds
+        if deadline is None:
+            deadline = time.monotonic() + self.settings.shutdown_timeout_seconds
         for worker in [*self._workers, self._monitor]:
             worker.join(max(0, deadline - time.monotonic()))
         if any(worker.is_alive() for worker in self._workers):

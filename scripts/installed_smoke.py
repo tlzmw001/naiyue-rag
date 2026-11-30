@@ -190,6 +190,17 @@ asyncio.run(record())
                         if predicate(status):return status
                         assert time.monotonic()<deadline,status
                         time.sleep(.01)
+                model_calls_before_warmup = len(calls)
+                deadline = time.monotonic() + 45
+                while True:
+                    warmup = client.status(include_warmup=True)['warmup']
+                    if warmup['state'] == 'ready':
+                        assert warmup['slots_ready'] == warmup['slots_total'] == 2
+                        assert warmup['prepared_revision'] == 1
+                        break
+                    assert warmup['state'] == 'warming' and time.monotonic() < deadline, warmup
+                    time.sleep(.05)
+                assert len(calls) == model_calls_before_warmup
                 with ThreadPoolExecutor(max_workers=10) as queries:
                     jobs=[queries.submit(client.request,'query',{'query':'hold_http_query feature_x'}) for _ in range(10)]
                     try:
@@ -239,6 +250,7 @@ asyncio.run(record())
                     except LocalServiceError:
                         assert crashed.poll() is None and time.monotonic()<deadline
                         time.sleep(.05)
+                assert client.status(include_warmup=True)['warmup']['state'] == 'disabled'
                 assert client.request('query',{'query':'feature_x'})['status']=='retrieved'
                 crashed.kill();crashed.wait(timeout=15)
         finally:

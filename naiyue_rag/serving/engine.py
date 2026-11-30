@@ -31,10 +31,26 @@ class RetrievalEngine:
         self._updating = False
         self._closing = False
 
+    def read_active(self):
+        return self._writer.manager.catalog.read()
+
+    def prepare_index(self, active):
+        return self._resources.lease(self._writer.manager, expected_active=active)
+
+    def prepared_index_is_current(self, active):
+        return self._resources.is_current(self._writer.manager, active)
+
+    def prepare_slot(self, slot):
+        runtime = self._slots[slot]
+        with runtime._operation(blocking=True):
+            checkpoint()
+            runtime._query_pipeline()
+
     def execute(self, slot, control, query, **kwargs):
         checkpoint()
         runtime = self._slots[slot]
-        with runtime._operation(), self._resources.lease(runtime.manager):
+        pin_empty = getattr(control, "pin_empty", False)
+        with runtime._operation(blocking=pin_empty), self._resources.lease(runtime.manager, pin_empty=pin_empty):
             checkpoint()
             if isinstance(query, DocumentRead):
                 return read_snapshot(runtime.manager, self.settings, query)
@@ -89,8 +105,9 @@ class RetrievalEngine:
                 raise RetrievalError('retrieval_closed')
         return self._writer.manager.get_document_detail(document_id, expected_revision=expected_revision).to_dict()
 
-    def close(self):
-        deadline = time.monotonic() + self.settings.retrieval.shutdown_timeout_seconds
+    def close(self, *, deadline=None):
+        if deadline is None:
+            deadline = time.monotonic() + self.settings.retrieval.shutdown_timeout_seconds
         with self._condition:
             self._closing = True
             while self._updating:

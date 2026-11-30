@@ -84,10 +84,10 @@ def test_mcp_rejects_unauthenticated_requests_and_associates_trace():
 
 
 def test_mcp_result_keeps_source_order_and_bounds_serialized_size():
-    sources = [{"id": index, "text": "证据" * 3000} for index in range(10)]
-    result = _answer({"task_id": "task", "revision": 1, "answer": "结论", "sources": sources}, "request", "pending")
+    sources = [{"source_path": f"{index}.md", "title": f"{index}" + "证据" * 3000} for index in range(10)]
+    result = _answer({"task_id": "task", "revision": 1, "answer": "结论", "selected_sources": sources}, "request", "pending")
     output = result.structured_content
-    assert output["sources"] == sources[:3]
+    assert output["sources"] == [{"title": item["title"]} for item in sources[:3]]
     assert output["source_count"] == 10 and output["sources_truncated"]
     assert _wire_size(output) <= RESULT_BUDGET
 
@@ -333,3 +333,143 @@ def test_mcp_ipv6_authority_requires_same_address_and_port(bind_ip, authority, e
             assert "investigate_knowledge" in reply.text
         else:
             assert reply.json()["code"] == "mcp_origin_denied"
+
+
+def test_mcp_warmup_rejection_creates_no_task_and_id_can_retry():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from naiyue_rag.serving.control import RetrievalError
+
+    agent = Agent()
+    agent.submit = Mock(wraps=agent.submit)
+    detail = dict(code="retrieval_warming_up", retry_after_seconds=720,
+                  estimated_remaining_seconds=720, message="知识库正在预热，预计还需 12 分钟，请届时重试。")
+    warming = True
+
+    async def admit(*args):
+        if warming:
+            raise RetrievalError(detail["code"], detail=detail)
+        return False
+
+    agent.admit_mcp = admit
+
+    @asynccontextmanager
+    async def open_host():
+        yield agent, "disabled"
+
+    app = create_mcp_app(open_host, token=TOKEN, max_request_bytes=65536)
+    headers = {"Authorization": "Bearer " + TOKEN, "Accept": "application/json,text/event-stream"}
+    message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "investigate_knowledge", "arguments": {
+                   "question": "TC-05", "request_id": str(uuid4())}}}
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        requests = [message | {"id": index, "params": message["params"] | {"arguments": {
+            "question": "TC-05", "request_id": str(uuid4())}}} for index in range(2, 31)]
+        with ThreadPoolExecutor(max_workers=30) as pool:
+            reports = [pool.submit(client.post, "/mcp", json=body, headers=headers)
+                       for body in [message, *requests]]
+            for report in reports:
+                reply = report.result(timeout=10)
+                frame = next(line.removeprefix("data: ") for line in reply.text.splitlines()
+                             if line.startswith("data: "))
+                result = json.loads(frame)["result"]
+                assert result["isError"] and result["structuredContent"] == {"error": detail}
+        agent.submit.assert_not_called()
+        warming = False
+        assert "fixture-task" in client.post("/mcp", json=message, headers=headers).text
+        agent.submit.assert_called_once()
+
+
+@pytest.mark.parametrize("level", ["NOTSET", "INFO"])
+def test_mcp_main_embedding_logging_policy_in_fresh_process(level):
+    import subprocess
+    from pathlib import Path
+
+    script = """
+import logging
+import os
+import sys
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+
+sys.path.insert(0, sys.argv[1])
+from test_knowledge_mcp import Agent, TOKEN, TestClient
+from test_openai_embedding import config, payload
+from naiyue_rag.agent import mcp
+from naiyue_rag.core.errors import EmbeddingExecutionError
+from naiyue_rag.encoding.openai_embedding import OpenAICompatibleEmbedding
+
+os.environ.pop("OPENAI_LOG", None)
+os.environ.pop("OPENAI_CUSTOM_HEADERS", None)
+os.environ[mcp.TOKEN_ENV] = TOKEN
+explicit = sys.argv[2] == "INFO"
+logging.basicConfig(level=logging.INFO, force=True)
+logger = logging.getLogger("httpx")
+logger.setLevel(logging.INFO if explicit else logging.NOTSET)
+attempts = []
+errors = []
+
+def respond(request):
+    attempts.append(request)
+    return httpx.Response(200, json=payload())
+
+agent = Agent()
+submit = agent.submit
+
+def investigate(question, **options):
+    task = submit(question, **options)
+
+    async def result():
+        try:
+            with OpenAICompatibleEmbedding(config(), api_key="synthetic-key") as embedding:
+                embedding.embed([question], timeout_seconds=3)
+        except EmbeddingExecutionError as error:
+            errors.append(error.code)
+            raise
+        return await task.result()
+
+    return SimpleNamespace(task_id=task.task_id, result=result)
+
+agent.submit = investigate
+
+@asynccontextmanager
+async def open_host(*args, **kwargs):
+    yield agent, "disabled"
+
+def serve(app, **kwargs):
+    headers = {"Authorization": "Bearer " + TOKEN, "Accept": "application/json,text/event-stream"}
+    message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "investigate_knowledge", "arguments": {"question": "fixture question"},
+    }}
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        response = client.post("/mcp", json=message, headers=headers)
+    assert response.status_code == 200
+    if explicit:
+        assert logger.level == logging.INFO
+        assert errors == ["embedding_unsafe_sdk_environment"], errors
+        assert not attempts
+    else:
+        assert logging.getLogger().level == logging.INFO
+        assert not errors, errors
+        assert logger.level == logging.WARNING
+        assert len(attempts) == 1 and attempts[0].url.path.endswith("/embeddings")
+        assert "fixture-task" in response.text
+
+settings = SimpleNamespace(git_sync=None, monitoring=SimpleNamespace(enabled=False),
+                           mcp=SimpleNamespace(host="127.0.0.1"),
+                           service=SimpleNamespace(max_request_bytes=65536, shutdown_timeout_seconds=1))
+sys.argv = ["mcp", "--config", "fixture", "--model", "chat", "--port", "8561"]
+with patch.object(mcp, "load_application_settings", return_value=settings), \
+     patch.object(mcp, "open_knowledge_agent", open_host), \
+     patch("uvicorn.run", side_effect=serve), \
+     patch.object(httpx, "HTTPTransport", side_effect=lambda **kwargs: httpx.MockTransport(respond)):
+    mcp.main()
+"""
+    run = subprocess.run(
+        [sys.executable, "-c", script, str(Path(__file__).resolve().parent), level],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr

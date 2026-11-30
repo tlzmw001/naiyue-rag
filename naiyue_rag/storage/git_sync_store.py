@@ -47,7 +47,7 @@ class SyncStore:
                 db.execute("PRAGMA user_version=1")
 
     @contextmanager
-    def transaction(self, *, write=True):
+    def transaction(self, *, write=True, timeout=2):
         for path in (self.path, *(self.path.with_name(self.path.name + suffix)
                                   for suffix in ("-journal", "-wal", "-shm"))):
             # SQLite may create or remove its sidecars between transactions.
@@ -59,7 +59,7 @@ class SyncStore:
                 raise SyncError("sync_storage_invalid")
         try:
             uri = self.path.as_uri() + ("?mode=rw" if write else "?mode=ro")
-            with closing(sqlite3.connect(uri, uri=True, timeout=2, isolation_level=None)) as db:
+            with closing(sqlite3.connect(uri, uri=True, timeout=timeout, isolation_level=None)) as db:
                 db.execute("PRAGMA trusted_schema=OFF")
                 if write:
                     db.execute("PRAGMA synchronous=FULL")

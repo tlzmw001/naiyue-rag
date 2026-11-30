@@ -37,8 +37,8 @@ class ApplicationRuntime:
         self._resources=QueryResourceCache()
 
     @contextmanager
-    def _operation(self):
-        if not self._lock.acquire(blocking=False):raise SettingsError('application_busy')
+    def _operation(self, *, blocking=False):
+        if not self._lock.acquire(blocking=blocking):raise SettingsError('application_busy')
         try:
             if self._closed:raise SettingsError('application_closed')
             yield

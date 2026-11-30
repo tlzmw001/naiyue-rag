@@ -6,7 +6,8 @@ from .service_protocol import PROTOCOL_VERSION,configuration_identity
 
 
 class LocalServiceError(ValueError):
-    def __init__(self,code):
+    def __init__(self,code,*,detail=None):
+        self.detail = detail
         self.code=code if type(code) is str and re.fullmatch(r'[a-z][a-z0-9_]{0,95}',code) else 'service_invalid_response'
         super().__init__(self.code)
 
@@ -29,7 +30,21 @@ class LocalClient:
                     parts.append(chunk)
                 raw=json.loads(b''.join(parts))
                 if response.status_code!=200:
-                    code=raw.get('error',{}).get('code') if type(raw) is dict else None
+                    detail = raw.get('error') if type(raw) is dict else None
+                    code = detail.get('code') if type(detail) is dict else None
+                    if code == 'retrieval_warming_up':
+                        retry, remaining = detail.get('retry_after_seconds'), detail.get('estimated_remaining_seconds')
+                        if (type(retry) is not int or retry <= 0 or
+                                (remaining is not None and (type(remaining) is not int or remaining != retry)) or
+                                response.headers.get('Retry-After') != str(retry)):
+                            raise LocalServiceError('service_invalid_response')
+                        raise LocalServiceError(code, detail=dict(retry_after_seconds=retry,
+                                                                  estimated_remaining_seconds=remaining))
+                    if code == 'retrieval_warmup_failed':
+                        cause, stage = detail.get('cause_code'), detail.get('stage')
+                        if type(cause) is not str or re.fullmatch(r'[a-z][a-z0-9_]{0,95}', cause) is None or stage not in ('index','slots'):
+                            raise LocalServiceError('service_invalid_response')
+                        raise LocalServiceError(code, detail=dict(cause_code=cause, stage=stage))
                     raise LocalServiceError(code)
                 if type(raw) is not dict:raise LocalServiceError('service_invalid_response')
                 return raw
@@ -54,12 +69,21 @@ class LocalClient:
             return self._request('POST','/v1/query',data,timeout=timeout)
         return self._request('POST','/v1/'+operation,data)
 
-    def status(self):
-        raw=self._request('GET','/v1/status')
+    def status(self, *, include_warmup=False):
+        raw=self._request('GET','/v1/status?include=warmup' if include_warmup else '/v1/status')
+        warmup = raw.pop('warmup', None) if include_warmup else None
         if set(raw)!={'closed','executing','queued','draining'} or type(raw['closed']) is not bool or \
                 any(type(raw[key]) is not int or raw[key]<0 for key in ('executing','queued','draining')) or \
                 raw['draining']>raw['executing']:
             raise LocalServiceError('service_invalid_response')
+        if include_warmup:
+            if warmup is None:
+                return raw | {'warmup': None, 'hint': '当前服务未提供预热状态'}
+            fields = {'state','stage','prepared_revision','slots_ready','slots_total','elapsed_seconds',
+                      'estimate_source','estimated_remaining_seconds','retry_after_seconds','cause_code'}
+            if type(warmup) is not dict or set(warmup) != fields:
+                raise LocalServiceError('service_invalid_response')
+            raw['warmup'] = warmup
         return raw
 
     def close(self):self._client.close()

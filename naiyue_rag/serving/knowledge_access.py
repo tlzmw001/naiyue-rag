@@ -12,6 +12,7 @@ from pathlib import PurePosixPath
 from ..core.errors import QueryJobError, StorageError
 from ..ingestion.markdown_structure import source_span
 from ..storage.document_views import _valid_document_id
+from ..storage.query_cache import current_query_cache
 from ..core.candidate_trace import candidate_sink, observe_stage, stage_observer
 from .control import RetrievalError, checkpoint
 
@@ -71,6 +72,28 @@ class DocumentRead:
         raise StorageError("document_limit_exceeded")
 
 
+def _document_metadata(bundle_id, chunks):
+    def collect():
+        metadata = {}
+        for chunk in chunks:
+            metadata.setdefault(chunk.source_ref, chunk.metadata)
+        return metadata
+
+    cache = current_query_cache()
+    if cache is None:
+        return collect()
+    key = ("knowledge_document_metadata", bundle_id)
+    with cache.lock:
+        if key not in cache.values:
+            cache.values[key] = collect()
+        return cache.values[key]
+
+
+def _document_title(metadata, document_id, source_path):
+    info = metadata.get(document_id, {}).get("document_info", {})
+    return info.get("title", {}).get("value") or PurePosixPath(source_path).stem
+
+
 def read_snapshot(manager, settings, request):
     active, bundle = manager._document_bundle(request.revision)
     revision = active.revision if active else 0
@@ -90,18 +113,15 @@ def read_snapshot(manager, settings, request):
     doc_id = request.document_id
     chunks = bundle.chunks if bundle else ()
     max_bytes = settings.evidence.max_response_bytes
+    metadata = _document_metadata(header["bundle_id"], chunks)
     if request.operation == "find":
-        metadata = {}
-        for chunk in chunks:
-            if chunk.source_ref in visible and chunk.source_ref not in metadata:
-                metadata[chunk.source_ref] = chunk.metadata
         items = []
         for uid in sorted(visible):
             doc = documents[uid]
             path = doc.metadata["source_path"]
             meta = metadata.get(uid, {})
             info = meta.get("document_info", {})
-            title = info.get("title", {}).get("value") or PurePosixPath(path).stem
+            title = _document_title(metadata, uid, path)
             if request.term.casefold() in (title + " " + path).casefold() or uid == request.term:
                 items.append(
                     dict(
@@ -122,6 +142,7 @@ def read_snapshot(manager, settings, request):
         source_path=doc.metadata["source_path"],
         source_sha256=doc.metadata["source_sha256"],
         line_count=len(starts),
+        title=_document_title(metadata, doc_id, doc.metadata["source_path"]),
     )
     if request.operation == "related":
         items = []
@@ -139,6 +160,8 @@ def read_snapshot(manager, settings, request):
             items.append(dict(edge, direction=direction, neighbor_path=neighbor.metadata["source_path"],
                               document_id=neighbor.id, source_path=neighbor.metadata["source_path"],
                               source_sha256=neighbor.metadata["source_sha256"]))
+        for item in items:
+            item["title"] = _document_title(metadata, item["document_id"], item["source_path"])
         return request.page(sorted(items, key=lambda e: e["edge_id"]), header, max_bytes)
     if request.start is None:
         headings = {}

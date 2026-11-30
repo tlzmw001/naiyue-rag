@@ -29,10 +29,13 @@ HINTS={
 }
 
 
-def _display_error(code):
-    detail={'code':code}
-    if code in HINTS:detail['hint']=HINTS[code]
-    print(json.dumps({'error':detail},ensure_ascii=False))
+def _display_error(code, detail=None):
+    output={'code':code}
+    if code in HINTS:output['hint']=HINTS[code]
+    if detail:
+        from .serving.warmup import warmup_error
+        output = warmup_error({'state': 'failed' if code == 'retrieval_warmup_failed' else 'warming', **detail})
+    print(json.dumps({'error':output},ensure_ascii=False))
 
 
 def _revision(value):
@@ -64,6 +67,7 @@ def parser():
             run.add_argument('--questions',required=True);run.add_argument('--output',required=True)
             run.add_argument('--max-questions',type=int,default=1000)
             run.add_argument('--max-input-bytes',type=int,default=16777216)
+        elif name=='status':child.add_argument('--warmup',action='store_true')
         elif name=='ingest':
             child.add_argument('--expected-revision',type=_revision,required=True);child.add_argument('--force',action='store_true')
         elif name=='query':
@@ -97,7 +101,7 @@ def chat(client):
             try:
                 result=client.request('query',{'query':query})
                 print(_terminal(result.get('context_text') or result.get('status','empty')))
-            except LocalServiceError as error:_display_error(error.code)
+            except LocalServiceError as error:_display_error(error.code, error.detail)
         except (EOFError,KeyboardInterrupt):print();return 0
 
 
@@ -133,7 +137,8 @@ def main(argv=None):
         else:
             with ManagedConnection(settings) as connection:
                 if args.command=='chat':return chat(connection.client)
-                if args.command=='status':result=connection.client.status()
+                if args.command=='status':
+                    result=connection.client.status(include_warmup=True) if args.warmup else connection.client.status()
                 else:
                     data={'expected_revision':args.expected_revision}
                     if args.command=='query':
@@ -147,7 +152,7 @@ def main(argv=None):
     except KeyboardInterrupt:return 130 if args.command=='eval' else 0
     except (SettingsError,LocalServiceError) as error:
         LOGGER.error('cli_failed code=%s',error.code)
-        _display_error(error.code);return 2
+        _display_error(error.code,getattr(error,'detail',None));return 2
     except SystemExit:
         LOGGER.error('cli_failed code=service_start_failed')
         _display_error('service_start_failed');return 2

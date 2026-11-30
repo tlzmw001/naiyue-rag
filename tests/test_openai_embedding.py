@@ -242,3 +242,16 @@ def test_keyboard_interrupt_not_converted_or_masked_by_close_failure(factory,cap
     assert body.closed and len(transport.requests)==1
     assert 'embedding_response_close_failed' in caplog.text and PRIVATE not in caplog.text
     provider.close();assert transport.closed
+
+
+def test_connection_failure_exposes_only_safe_transport_type(factory):
+    def handler(request):
+        raise httpx.RemoteProtocolError(PRIVATE, request=request)
+
+    provider, _ = factory(handler)
+    with pytest.raises(EmbeddingExecutionError) as caught:
+        provider.embed(['synthetic'], timeout_seconds=3)
+    error = caught.value
+    assert error.code == 'embedding_connection_failed'
+    assert error.transport_error_type == 'RemoteProtocolError'
+    assert PRIVATE not in repr(error)

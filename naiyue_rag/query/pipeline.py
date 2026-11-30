@@ -89,9 +89,9 @@ class QueryPipeline:
         scope=processed.scope_document_ids;exclude=set(processed.exclude_document_ids)
         if not exclude<=known or scope is not None and not set(scope)<=known:
             raise QueryJobError('resources','query_invalid_scope')
-        docs=sorted((known if scope is None else set(scope))-exclude)
-        chunks=[] if base is None else sorted(c.id for c in base.chunks if c.source_ref in set(docs))
-        return docs,chunks
+        selected_docs=(known if scope is None else set(scope))-exclude
+        chunks=[] if base is None else sorted(c.id for c in base.chunks if c.source_ref in selected_docs)
+        return sorted(selected_docs),chunks
 
     def _identity(self,active):
         cfg=self.encoding_settings;version=active.version

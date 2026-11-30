@@ -74,13 +74,25 @@ class VersionResources:
                 LOGGER.error('retrieval_resources_cleanup_failed code=chroma_close_failed')
             raise
 
+    def is_current(self, manager, active):
+        with self._lock:
+            entry = self._entries.get(active)
+            return (manager.catalog.read() == active and entry is not None and not entry.invalid
+                    and entry.cache._stamp(entry.roots) == entry.cache.stamp)
+
     @contextmanager
-    def lease(self, manager):
+    def lease(self, manager, *, pin_empty=False, expected_active=None):
         checkpoint()
+        if pin_empty:
+            with bind_query_resources(None, manager, None):
+                yield
+            return
         with self._lock:
             if self._closed:
                 raise RetrievalError('retrieval_closed')
             active = manager.catalog.read()
+            if expected_active is not None and active != expected_active:
+                raise RetrievalError("retrieval_resources_changed")
             self._current = active
             for old in list(self._entries):
                 if old != active and self._entries[old].refs == 0:

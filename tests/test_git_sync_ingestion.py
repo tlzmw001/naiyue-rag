@@ -177,7 +177,8 @@ def test_mcp_host_syncs_real_git_and_keeps_task_after_client_disconnect(runtime_
     monkeypatch.setattr(socket.socket, "connect", loopback_only)
     author, checkout = repository(tmp_path)
     sha = git(author, "rev-parse", "HEAD")
-    settings = replace(settings, git_sync=GitSyncSettings(str(checkout), "origin", "main", "docs"))
+    settings = replace(settings, git_sync=GitSyncSettings(str(checkout), "origin", "main", "docs"),
+                       warmup=replace(settings.warmup, enabled=False))
     entered, release = threading.Event(), threading.Event()
     read = GitSource.blob
 
@@ -194,7 +195,12 @@ def test_mcp_host_syncs_real_git_and_keeps_task_after_client_disconnect(runtime_
 
     @asynccontextmanager
     async def open_model(registry, model_id):
-        yield Model(responses=[AIMessage(content="fixture answer")])
+        yield Model(responses=[
+            AIMessage(content="", tool_calls=[
+                dict(name="find_documents", args={"term": "one"}, id="find", type="tool_call"),
+            ]),
+            AIMessage(content='匹配需求 one\nSOURCES: ["one.md"]'),
+        ])
 
     async def run():
         sync_token = "syntheticSyncToken_" + "b" * 24
@@ -222,6 +228,11 @@ def test_mcp_host_syncs_real_git_and_keeps_task_after_client_disconnect(runtime_
                             assert result["state"] in {"accepted", "running", "publishing"}, result
                             await asyncio.sleep(.02)
                     assert result["revision"] == 1 and result["target_commit"] == sha
+                async with connect(url) as reader:
+                    reply = await reader.call_tool("investigate_knowledge", {"question": "Which document?"})
+                    assert not reply.is_error
+                    assert reply.structured_content["answer"] == "匹配需求 one"
+                    assert reply.structured_content["sources"] == [{"title": "one", "path": "docs/one.md"}]
             finally:
                 release.set()
 

@@ -2,6 +2,7 @@
 from concurrent.futures import Future, wait
 from contextlib import ExitStack
 import logging
+from pathlib import PurePosixPath
 import re
 import threading
 import time
@@ -146,6 +147,17 @@ class GitSync:
 
     def __exit__(self, *exc_info):
         self.close()
+
+    def repository_paths(self, revision, bundle_id, paths):
+        with self.store.transaction(write=False, timeout=0) as db:
+            baseline = self.store.get(db, "baseline")
+        if not baseline or "source_directory" not in baseline:
+            return {}
+        indexed = baseline["active"]
+        if indexed["revision"] != revision or indexed["bundle_id"] != bundle_id:
+            return {}
+        prefix = PurePosixPath(baseline["source_directory"])
+        return {path: (prefix / path).as_posix() for path in paths if path in baseline["manifest"]}
 
     def status(self, job_id):
         with self.store.transaction(write=False) as db:

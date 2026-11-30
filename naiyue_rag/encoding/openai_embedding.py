@@ -119,7 +119,15 @@ class OpenAICompatibleEmbedding:
                 elif isinstance(error,self._sdk.APIStatusError):code=f'embedding_http_{error.status_code}'
                 elif isinstance(error,(self._sdk.APIConnectionError,httpx.TransportError)):code='embedding_connection_failed'
                 else:code='embedding_request_failed'
-            raise_execution_error(code,report)
+            transport_type = None
+            if code == 'embedding_connection_failed':
+                candidate = error.__cause__ if isinstance(error, self._sdk.APIConnectionError) else error
+                for failure_type in (httpx.RemoteProtocolError, httpx.LocalProtocolError, httpx.ConnectError,
+                                     httpx.ReadError, httpx.WriteError, httpx.CloseError, httpx.ProxyError):
+                    if isinstance(candidate, failure_type):
+                        transport_type = failure_type.__name__
+                        break
+            raise_execution_error(code,report,transport_error_type=transport_type)
         finally:self._lock.release()
 
     def close(self):

@@ -18,6 +18,7 @@ test_shared_retrieval.py
 test_shared_retrieval_native.py
 test_version_resource_safety.py
 test_serving_control.py
+test_startup_warmup.py
 test_query_resource_reuse.py
 test_query_resource_cache_native.py
 test_application_settings.py
@@ -75,6 +76,7 @@ test_knowledge_preparation_wiring.py
 test_knowledge_access.py
 test_knowledge_agent_loop.py
 test_knowledge_mcp.py
+test_mcp_selected_sources.py
 test_git_sync.py
 test_git_sync_ingestion.py
 test_monitor.py

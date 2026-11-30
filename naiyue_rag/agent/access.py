@@ -1,5 +1,6 @@
 """Read operations consumed by a knowledge task, independent of storage and transport."""
 
+import math
 from typing import Protocol
 
 
@@ -44,9 +45,22 @@ def tool_sources(name, result, call_id):
         documents = (result,)
         if result.get("span"):
             fields += ("span",)
+    elif name == "related_documents":
+        documents = (result, *result.get("items", ()))
     else:
         documents = result.get("items", ())
     return [
         dict(call_id=call_id, **{field: document[field] for field in fields})
         for document in documents if isinstance(document, dict) and all(field in document for field in fields)
     ]
+
+
+def validate_submission_input(question, attachment, timeout_seconds, *, max_input, default_timeout):
+    if not isinstance(question, str) or not question.strip() or not isinstance(attachment, str):
+        raise ValueError("agent_invalid_request")
+    if len(question.encode()) + len(attachment.encode()) > max_input:
+        raise ValueError("agent_input_limit")
+    seconds = default_timeout if timeout_seconds is None else timeout_seconds
+    if type(seconds) not in (float, int) or not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("agent_invalid_deadline")
+    return seconds

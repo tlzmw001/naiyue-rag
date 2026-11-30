@@ -17,23 +17,15 @@ from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain.tools import ToolRuntime
 from langsmith import tracing_context
 
-from .access import KnowledgeAccess, tool_sources
+from .access import KnowledgeAccess, tool_sources, validate_submission_input
+from .sources import InvalidToolResponse as InvalidToolResponse
+from .sources import finalize_answer, remember_titles
+from .sources import validate_answer_protocol as validate_answer_protocol
 from .trace_observation import model_request, observed_tool, _failure_state
 from ..trace.writer import payload
 
 
 LOGGER = logging.getLogger(__name__)
-
-
-class InvalidToolResponse(RuntimeError):
-    code = "agent_invalid_tool_response"
-
-
-def validate_answer_protocol(answer: str) -> None:
-    blocks = answer.split("</tool_call>")
-    if (len(blocks) > 1 and not blocks[-1].strip()
-            and all(block.lstrip().startswith("<tool_call>") for block in blocks[:-1])):
-        raise InvalidToolResponse(InvalidToolResponse.code)
 
 
 @dataclass
@@ -52,6 +44,7 @@ class TaskContext:
     calls: list = field(default_factory=list)
     rounds: list = field(default_factory=list)
     sources: list = field(default_factory=list)
+    titles: dict = field(default_factory=dict)
 
     def options(self):
         remaining = self.deadline - asyncio.get_running_loop().time()
@@ -69,6 +62,7 @@ class TaskContext:
 class KnowledgeTask:
     task_id: str
     _task: asyncio.Task
+    deadline: float | None = None
 
     async def result(self):
         return await self._task
@@ -241,6 +235,7 @@ class KnowledgeAgentService:
                     status="completed", wait_seconds=admitted - started, seconds=time.monotonic() - admitted
                 )
                 ctx.sources.extend(tool_sources(name, result, runtime.tool_call_id))
+                remember_titles(ctx.titles, name, result)
                 if name == "search_knowledge":
                     record["retrieval_trace_id"] = (
                         result.get("observations", {}).get("retrieval", {}).get("trace_id")
@@ -330,13 +325,19 @@ class KnowledgeAgentService:
         for task in running:
             task.cancel()
         await asyncio.gather(*running, return_exceptions=True)
-
     def monitor_snapshot(self):
         return self._access.service.status() | {
+            "warmup": self._access.service.warmup_status(),
             "agent_inflight": len(self._tasks),
             "waiting_for_permit": self._access.waiting_for_permit,
         }
-
+    async def admit_mcp(self, question, attachment, timeout_seconds):
+        if self._closed:
+            raise RuntimeError("agent_closed")
+        validate_submission_input(question, attachment, timeout_seconds,
+                                  max_input=self._max_input, default_timeout=self._timeout)
+        service = getattr(self._access, "service", None)
+        return await service.require_ready() if service is not None else False
     def submit(
         self,
         question,
@@ -348,16 +349,12 @@ class KnowledgeAgentService:
         timeout_seconds=None,
         upstream_run_id=None,
         upstream_call_id=None,
+        trusted_seed=(),
     ):
         if self._closed:
             raise RuntimeError("agent_closed")
-        if not isinstance(question, str) or not question.strip() or not isinstance(attachment, str):
-            raise ValueError("agent_invalid_request")
-        if len(question.encode()) + len(attachment.encode()) > self._max_input:
-            raise ValueError("agent_input_limit")
-        seconds = self._timeout if timeout_seconds is None else timeout_seconds
-        if type(seconds) not in (float, int) or not math.isfinite(seconds) or seconds <= 0:
-            raise ValueError("agent_invalid_deadline")
+        seconds = validate_submission_input(question, attachment, timeout_seconds,
+                                            max_input=self._max_input, default_timeout=self._timeout)
         if any(
             value is not None and type(value) is not list
             for value in (scope_document_ids, exclude_document_ids)
@@ -388,6 +385,7 @@ class KnowledgeAgentService:
                 scope_document_ids,
                 exclude_document_ids,
                 recorder,
+                trusted_seed,
             )
         )
         self._tasks[uid] = task
@@ -400,8 +398,7 @@ class KnowledgeAgentService:
                 done.exception()
 
         task.add_done_callback(finished)
-        return KnowledgeTask(uid, task)
-
+        return KnowledgeTask(uid, task, deadline)
     async def _run(
         self,
         uid,
@@ -412,6 +409,7 @@ class KnowledgeAgentService:
         scope_document_ids,
         exclude_document_ids,
         recorder,
+        trusted_seed,
     ):
         started = asyncio.get_running_loop().time()
         ctx = None
@@ -456,29 +454,25 @@ class KnowledgeAgentService:
                         asyncio.Semaphore(self._parallel),
                         recorder,
                     )
+                    remember_titles(ctx.titles, "search_knowledge", {"evidence": trusted_seed})
                     message = json.dumps(dict(question=question, attachment=attachment), ensure_ascii=False)
                     state = await self._graph.ainvoke(
                         {"messages": [("user", message)]},
                         context=ctx,
                         config={"recursion_limit": self._model_calls * 4 + 8},
                     )
-                    answer = state["messages"][-1].text
-                    if len(answer.encode()) > self._max_answer_bytes:
-                        raise RuntimeError("agent_answer_limit")
-                    if not answer.strip():
-                        raise RuntimeError("agent_empty_answer")
-                    validate_answer_protocol(answer)
                     result = dict(
                         task_id=uid,
                         prompt_sha256=self._prompt_hash,
                         skill_sha256=self._skill_hash,
                         revision=ctx.revision,
-                        answer=answer,
+                        **finalize_answer(state["messages"][-1].text, ctx.titles, self._max_answer_bytes),
                         run_status="completed",
                         stop_reason="answered",
                         calls=ctx.calls,
                         rounds=ctx.rounds,
                         sources=ctx.sources,
+                        bundle_id=snapshot.get("bundle_id"),
                     )
             if recorder:
                 result["archive_status"] = recorder.submit_finish(
