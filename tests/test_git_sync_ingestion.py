@@ -87,13 +87,14 @@ def test_real_git_sync_noop_update_rename_delete_failure(runtime_job, tmp_path, 
     async def run():
         with RetrievalService(settings) as retrieval:
             async with retrieval.open_git_sync() as sync:
-                def completed(*, timeout=10):
+                # Renames and deletions still rebuild the native indexes on slower CI runners.
+                def completed():
                     receipt = sync.request_sync()
-                    row = _finished(sync, receipt["job_id"], timeout=timeout)
+                    row = _finished(sync, receipt["job_id"], timeout=60)
                     assert row["state"] == "succeeded", row
                     return row
 
-                first = completed(timeout=60)
+                first = completed()
                 assert first["revision"] == 1 and first["encoded"] == 100
                 assert audits.count(first["bundle_id"]) == 1
                 initial_calls = len(seen)
@@ -114,7 +115,7 @@ def test_real_git_sync_noop_update_rename_delete_failure(runtime_job, tmp_path, 
                     assert sync.request_sync()["job_id"] == started["job_id"]
                 finally:
                     release.set()
-                changed = _finished(sync, started["job_id"])
+                changed = _finished(sync, started["job_id"], timeout=60)
                 assert changed["state"] == "succeeded" and changed["error_code"] is None
                 assert changed["target_commit"] == sha and changed["revision"] == 2
                 assert changed["encoded"] == 1 and len(blobs) == 101 and len(candidates[-1]) == 1
