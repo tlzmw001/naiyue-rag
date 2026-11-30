@@ -33,7 +33,13 @@ def _guard_exists(path):
     try:
         for suffix in ("-journal", "-wal", "-shm"):
             sidecar = path.with_name(path.name + suffix)
-            if sidecar.is_symlink() or sidecar.exists():
+            # SQLite can create a rollback journal while another handle
+            # checks this guard. Reject redirected files and unexpected modes.
+            try:
+                info = sidecar.lstat()
+            except FileNotFoundError:
+                continue
+            if suffix != "-journal" or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 raise StorageError("catalog_path_invalid")
         try:
             with _PROVISION:

@@ -418,3 +418,18 @@ def test_same_process_reader_waits_for_create_fd_close_before_using_sqlite(tmp_p
         pool.submit(create).result(10)
         reader.result(10)
     assert operations == ["closed", "sqlite"]
+
+
+def test_build_guard_allows_ordinary_transient_rollback_journal(tmp_path):
+    from naiyue_rag.storage.version_lock import reader_lock, storage_lock
+
+    cat = catalog(tmp_path)
+    publish(cat, make_version(1), 1)
+    journal = cat.path.parent / "version-locks" / "build-journal"
+    journal.touch()
+    with reader_lock(cat, "build"):
+        assert cat.read().revision == 1
+    journal.unlink()
+    journal.symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(StorageError, match="catalog_path_invalid"), storage_lock(cat, "build"):
+        pytest.fail("a redirected journal was accepted")
