@@ -1,4 +1,5 @@
 """One long-lived retrieval service for Python, future Agent and MCP adapters."""
+from contextvars import Context
 from ..core.application_settings import ApplicationSettings, _assemble
 from ..core.errors import SettingsError, StorageError
 from ..query.query_processor import QueryProcessor
@@ -15,7 +16,7 @@ import threading
 from .engine import RetrievalEngine
 from .scheduler import Scheduler
 from .control import RetrievalError
-from .warmup import StartupWarmup, pin_empty, warmup_error
+from .warmup import StartupWarmup, online_request, pin_empty, warmup_error
 
 LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ class RetrievalService:
         fingerprint = hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest()
         self._warmup = StartupWarmup(settings.warmup, settings.data_root, role, fingerprint,
                                      settings.retrieval.max_concurrent_queries)
+        self._engine.check_online_ready = self._check_execution_version
         self._warmup.start(self._engine)
 
     def warmup_status(self):
@@ -58,8 +60,13 @@ class RetrievalService:
 
     async def require_ready(self):
         state = self.warmup_status()
-        if state["state"] in ("empty", "failed"):
-            await asyncio.to_thread(self._check_new_version)
+        git_ready = self.settings.git_sync is not None and state["state"] == "ready"
+        if state["state"] in ("empty", "failed") or git_ready:
+            try:
+                async with asyncio.timeout(self.settings.retrieval.request_timeout_seconds):
+                    await asyncio.to_thread(self._check_new_version, check_ready=git_ready)
+            except TimeoutError:
+                raise RetrievalError("retrieval_timeout") from None
             state = self.warmup_status()
         if state["state"] in ("warming", "failed"):
             detail = warmup_error(state)
@@ -68,7 +75,17 @@ class RetrievalService:
             raise RetrievalError("retrieval_closed")
         return state["state"] == "empty"
 
-    def _check_new_version(self, *, published=False):
+    def _check_execution_version(self, active):
+        warmup = self._warmup
+        warmup.start(self._engine, active=active, after_sync=True)
+        state = warmup.snapshot()
+        if state["state"] in ("warming", "failed"):
+            detail = warmup_error(state)
+            raise RetrievalError(detail["code"], detail=detail)
+        if state["state"] == "stopping":
+            raise RetrievalError("retrieval_closed")
+
+    def _check_new_version(self, *, published=False, check_ready=False):
         warmup = self._warmup
         if warmup is None:
             return
@@ -76,7 +93,7 @@ class RetrievalService:
             if published:
                 warmup.publication_generation += 1
             state = warmup.state
-        if state in ("empty", "failed"):
+        if state in ("empty", "failed") or (check_ready and state == "ready"):
             try:
                 active = self._engine.read_active()
             except StorageError as error:
@@ -84,12 +101,61 @@ class RetrievalService:
                     raise
                 LOGGER.warning("retrieval_warmup_version_check_failed code=%s", error.code)
                 return
-            warmup.start(self._engine, observed_state=state, active=active)
+            # A different Git host can publish before its notification reaches
+            # this host. Prepare that index off the request's scheduler slot.
+            warmup.start(self._engine, observed_state=state, active=active,
+                         after_sync=check_ready and state == "ready")
 
     def _ingest_git(self, **options):
         result = self._engine.ingest_git(**options)
         self._check_new_version(published=True)
         return result
+
+    def _warm_after_sync(self, receipt, stop):
+        warmup = self._warmup
+        if warmup is None:
+            return "skipped_disabled"
+        if stop.is_set() or warmup.stop.is_set():
+            raise RetrievalError("retrieval_cancelled")
+        active = self._engine.read_active()
+        if active is None or (active.revision, active.version.bundle_id) != (
+            receipt["revision"], receipt["bundle_id"]
+        ):
+            return "superseded"
+        worker = warmup.start(self._engine, active=active, after_sync=True)
+        # Native preparation can outlast a query deadline. Its existing owner
+        # handles shutdown; stopping this sync watcher must never join it indefinitely.
+        while worker is not None and worker.is_alive():
+            if stop.is_set() or warmup.stop.is_set():
+                raise RetrievalError("retrieval_cancelled")
+            worker.join(0.25)
+        if stop.is_set() or warmup.stop.is_set():
+            raise RetrievalError("retrieval_cancelled")
+        state = warmup.snapshot()
+        if state["state"] == "failed":
+            raise RetrievalError("retrieval_warmup_failed", detail=warmup_error(state))
+        if state["prepared_revision"] != active.revision:
+            return "superseded"
+        if not active.version.chunk_count:
+            return "skipped_empty"
+
+        # Reserve a normal scheduler-owned slot. A fresh context isolates the
+        # maintenance call from task-local Agent observers and empty-snapshot pins.
+        handle = Context().run(self.submit, self.settings.git_sync.warmup_query,
+                               expected_revision=active.revision)
+        while True:
+            if stop.is_set() or warmup.stop.is_set():
+                handle.cancel()
+                raise RetrievalError("retrieval_cancelled")
+            if handle.wait_backend(0.25) or time.monotonic() >= handle.control.deadline:
+                break
+        try:
+            handle.result()
+        except ValueError as error:
+            if getattr(error, "code", None) == "catalog_revision_conflict":
+                return "superseded"
+            raise
+        return "warmed"
 
     @property
     def registry(self):
@@ -110,9 +176,11 @@ class RetrievalService:
         processed = self._processor.process(**query)
         empty = await self.require_ready()
         token = pin_empty.set(empty)
+        online = online_request.set(True)
         try:
             return self._submit_processed(processed, deadline)
         finally:
+            online_request.reset(online)
             pin_empty.reset(token)
 
     def _submit_processed(self, processed, deadline):
@@ -135,7 +203,8 @@ class RetrievalService:
 
     def open_git_sync(self):
         from .git_sync_host import open_git_sync
-        return open_git_sync(self.settings, self._engine._writer.manager, self.registry, self._ingest_git)
+        return open_git_sync(self.settings, self._engine._writer.manager, self.registry, self._ingest_git,
+                             after_sync=self._warm_after_sync)
 
     def documents(self, *, expected_revision=None):
         return self._engine.documents(expected_revision=expected_revision)

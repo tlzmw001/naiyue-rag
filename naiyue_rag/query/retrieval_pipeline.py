@@ -1,5 +1,6 @@
 """An explicit complete retrieval flow; each layer retains its own failure contract."""
 from ..serving.control import checkpoint
+from ..storage.query_cache import query_version_scope
 from ..core.candidate_trace import record_candidates, observe_stage, stage_observer
 
 
@@ -8,6 +9,10 @@ class RetrievalPipeline:
         self.search=search;self.reranker=reranker;self.builder=builder
 
     def query(self,query,*,scope_document_ids=None,exclude_document_ids=None,expected_revision=None):
+        with query_version_scope():
+            return self._query(query, scope_document_ids, exclude_document_ids, expected_revision)
+
+    def _query(self, query, scope_document_ids, exclude_document_ids, expected_revision):
         observe_stage("search_start", data=dict(expected_revision=expected_revision,
             content=dict(query=query, scope=scope_document_ids, excluded=exclude_document_ids)))
         stage = "query"

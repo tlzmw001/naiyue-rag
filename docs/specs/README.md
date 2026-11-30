@@ -159,3 +159,5 @@ Spec0009现已实际收尾：4模块/5测试/原前缀接线，410 passed in39.9
 [Spec0080 · 在线检索服务启动预热](0080-online-retrieval-startup-warmup.md)
 
 [Spec0081 · MCP 最终答复的文档来源](0081-mcp-selected-document-sources.md)
+
+[Spec0082 · Git 同步后的真实检索与索引版本保留](0082-post-sync-retrieval-and-retention.md)

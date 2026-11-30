@@ -26,6 +26,7 @@ class RetrievalEngine:
             self._writer.close()
             raise
         self._resources = VersionResources()
+        self.check_online_ready = None
         self._condition = threading.Condition()
         self._writer_lock = threading.Lock()
         self._updating = False
@@ -50,7 +51,10 @@ class RetrievalEngine:
         checkpoint()
         runtime = self._slots[slot]
         pin_empty = getattr(control, "pin_empty", False)
-        with runtime._operation(blocking=pin_empty), self._resources.lease(runtime.manager, pin_empty=pin_empty):
+        check_ready = self.check_online_ready if getattr(control, "online", False) else None
+        with runtime._operation(blocking=pin_empty), self._resources.lease(
+            runtime.manager, pin_empty=pin_empty, check_ready=check_ready
+        ):
             checkpoint()
             if isinstance(query, DocumentRead):
                 return read_snapshot(runtime.manager, self.settings, query)

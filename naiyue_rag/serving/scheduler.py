@@ -10,7 +10,7 @@ import uuid
 
 from ..core.retrieval_settings import RetrievalSettings
 from .control import RequestControl, RetrievalError
-from .warmup import pin_empty
+from .warmup import online_request, pin_empty
 
 LOGGER = logging.getLogger(__name__)
 
@@ -23,6 +23,7 @@ class QueryHandle:
         self._future = Future()
         self.control = RequestControl(deadline)
         self.control.pin_empty = pin_empty.get()
+        self.control.online = online_request.get()
         self._state = 'queued'
         self._started = False
         self._finished = threading.Event()

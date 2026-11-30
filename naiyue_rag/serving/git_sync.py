@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from ..storage.git_sync_store import ACTIVE, SyncError, SyncStore
 from ..storage.trace_lock import TraceBusy, writer_lock
+from .git_maintenance import GitMaintenance
 
 LOGGER = logging.getLogger(__name__)
 DAY_SECONDS = 86400
@@ -59,6 +60,7 @@ class GitSync:
         self._stopping = threading.Event()
         self._worker = None
         self._timer = None
+        self._maintenance = None
         self._host = uuid4().hex
         self._host_lock = ExitStack()
 
@@ -99,6 +101,11 @@ class GitSync:
             timer.start()
             self._timer = timer
 
+    def start_maintenance(self, after_sync, prune, *, keep_versions):
+        if self._maintenance is None:
+            self._maintenance = GitMaintenance(self.store, self._stopping, after_sync, prune, keep_versions)
+            self._maintenance.start()
+
     def _tick(self):
         while not self._stopping.is_set():
             try:
@@ -113,6 +120,8 @@ class GitSync:
 
     def close(self):
         self._stopping.set()
+        if self._maintenance is not None:
+            self._maintenance.wake()
         with self._close_lock:
             if self._closed is None:
                 self._closed = Future()
@@ -138,6 +147,8 @@ class GitSync:
             worker = self._worker
         if worker is not None:
             worker.join()
+        if self._maintenance is not None:
+            self._maintenance.join()
         try:
             with self.store.transaction() as db:
                 db.execute("DELETE FROM hosts WHERE id=?", (self._host,))
@@ -246,12 +257,18 @@ class GitSync:
         raise SyncError("sync_admission_busy")
 
     def _finish(self, job_id, state, *, baseline=None, **details):
+        published = state == "succeeded" and details.get("revision") is not None and details.get("bundle_id") is not None
         with self.store.transaction() as db:
             row = self.store.job(db, job_id)
             row.pop("intent", None)
             self.store.save_job(db, row | details | {"state": state, "finished_at": self.clock()})
             if baseline is not None:
                 self.store.put(db, "baseline", baseline)
+            if published:
+                self.store.put(db, "latest_success", dict(job_id=job_id, revision=details["revision"],
+                                                          bundle_id=details["bundle_id"]))
+        if published and self._maintenance is not None:
+            self._maintenance.wake()
 
     def _reconcile(self, row, error_code=None):
         if row["state"] not in ACTIVE:

@@ -1,6 +1,6 @@
 # 本机安装与使用
 
-本页对应0.3.2发行源码；发布验证通过后使用`pip install --upgrade naiyue-rag==0.3.2`。版本发布状态见对应GitHub Release，源码安装及本地wheel安装同样可用。
+本页对应0.3.3发行源码；发布验证通过后使用`pip install --upgrade naiyue-rag==0.3.3`。版本发布状态见对应GitHub Release，源码安装及本地wheel安装同样可用。
 
 ## 安装
 
@@ -12,7 +12,7 @@ python3.12 -m venv .venv
 # Windows PowerShell：.venv\Scripts\Activate.ps1
 python -m pip install .
 # 或使用已经构建的本地候选wheel：
-# python -m pip install /绝对路径/naiyue_rag-0.3.2-py3-none-any.whl
+# python -m pip install /绝对路径/naiyue_rag-0.3.3-py3-none-any.whl
 nyr --help
 ```
 
@@ -86,8 +86,8 @@ Windows 保留文件同步、SQLite 事务和完整性审计，目录元数据�
 python -m pip install -r requirements-dev.txt
 python scripts/run_formal_tests.py
 python -m build
-python scripts/inspect_distribution.py dist/naiyue_rag-0.3.2-py3-none-any.whl dist/naiyue_rag-0.3.2.tar.gz
-python scripts/validate_candidate.py --wheel dist/naiyue_rag-0.3.2-py3-none-any.whl --venv /新的临时目录/venv
+python scripts/inspect_distribution.py dist/naiyue_rag-0.3.3-py3-none-any.whl dist/naiyue_rag-0.3.3.tar.gz
+python scripts/validate_candidate.py --wheel dist/naiyue_rag-0.3.3-py3-none-any.whl --venv /新的临时目录/venv
 ```
 
 干净安装smoke使用合成本机模型HTTP服务与原生Chroma/BM25/SQLite，离开源码目录执行真实入口，验证重复摄取、源目录离线后查询、服务复用和退出；不调用真实厂商或下载权重。历史实验测试继续保留，其私有旧快照/环境不能作为新克隆的隐式依赖；本机全量与正式独立套件分别记录。

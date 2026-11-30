@@ -111,7 +111,7 @@ def _crash_on_publication(directory, published):
 
     def run(job):
         identity = {"revision": 1, "version_id": "version", "bundle_id": "bundle"}
-        job.publishing(None, identity, {"outcome": "published", "revision": 1},
+        job.publishing(None, identity, {"outcome": "published", "revision": 1, "bundle_id": "bundle"},
                        {"active": identity, "commit": "commit"})
         if published:
             active_file.write_text(json.dumps(identity))
@@ -150,6 +150,12 @@ def test_process_death_reconciles_publication(tmp_path):
                 state = db.execute("SELECT state FROM jobs").fetchone()[0]
                 assert state == ("succeeded" if published else "interrupted")
                 assert (sync.store.get(db, "baseline") is not None) == published
+                marker = sync.store.get(db, "latest_success")
+                if published:
+                    assert marker == dict(job_id=db.execute("SELECT id FROM jobs").fetchone()[0],
+                                          revision=1, bundle_id="bundle")
+                else:
+                    assert marker is None
             receipt = sync.request_sync()
             assert receipt["disposition"] == "started"
             assert _finished(sync, receipt["job_id"])["state"] == "succeeded"
@@ -245,7 +251,8 @@ def test_cancelled_git_host_startup_releases_registration(tmp_path, monkeypatch)
 
     monkeypatch.setattr(host, "GitSync", HeldSync)
     monkeypatch.setattr(host, "GitIngestion", lambda *_: SimpleNamespace(source="test", build="test"))
-    cfg = SimpleNamespace(git_sync=SimpleNamespace(interval_days=0), service=SimpleNamespace(shutdown_timeout_seconds=10))
+    cfg = SimpleNamespace(git_sync=SimpleNamespace(interval_days=0, keep_versions=3),
+                          service=SimpleNamespace(shutdown_timeout_seconds=10))
     manager = SimpleNamespace(catalog=SimpleNamespace(path=tmp_path / "catalog", read=lambda: None))
 
     async def run():
@@ -297,3 +304,130 @@ def test_close_returns_with_a_busy_worker_and_preserves_its_lease(tmp_path):
                 assert _finished(second, receipt["job_id"])["state"] == "succeeded"
         finally:
             release.set()
+
+
+def test_committed_sync_wakes_both_hosts_and_retries_only_busy_pruning(tmp_path, monkeypatch):
+    from queue import Queue
+    from naiyue_rag.serving import git_maintenance
+    from naiyue_rag.storage.git_sync_store import SyncError
+
+    monkeypatch.setattr(git_maintenance, 'POLL_SECONDS', .1)
+    monkeypatch.setattr(git_maintenance, 'RETRY_SECONDS', .1)
+    probes = [Queue(), Queue()]
+    pruned = Queue()
+    prune_calls = []
+    failed = threading.Event()
+
+    def run(job):
+        if failed.is_set():
+            raise SyncError("sync_git_failed")
+        return dict(outcome="unchanged", revision=7, bundle_id="bundle-7")
+
+    def prune():
+        prune_calls.append(1)
+        if len(prune_calls) == 1:
+            return 1
+        pruned.put(True)
+        return 0
+
+    with GitSync(tmp_path, run, lambda: None, identity='same', interval_days=1) as first:
+        with GitSync(tmp_path, run, lambda: None, identity='same', interval_days=1) as second:
+            for index, host in enumerate((first, second)):
+                host.start_maintenance(lambda receipt, stop, i=index: probes[i].put(receipt), prune, keep_versions=3)
+            job_id = first.request_sync(scheduled=True)['job_id']
+            expected = dict(job_id=job_id, revision=7, bundle_id="bundle-7")
+            assert _finished(second, job_id)['outcome'] == 'unchanged'
+            assert [q.get(timeout=5) for q in probes] == [expected, expected]
+            assert pruned.get(timeout=5)
+            failed.set()
+            assert _finished(second, second.request_sync()['job_id'])['state'] == 'failed'
+            with first.store.transaction(write=False) as db:
+                assert first.store.get(db, "latest_success") == expected
+    assert len(prune_calls) == 2
+    assert all(q.empty() for q in probes)
+
+    with GitSync(tmp_path, run, lambda: None, identity='same') as restarted:
+        restarted.start_maintenance(lambda receipt, stop: probes[0].put(receipt), prune, keep_versions=3)
+        assert probes[0].get(timeout=5) == expected
+
+
+def test_blocking_post_sync_probe_does_not_hold_execution_lease_or_delay_prune(tmp_path):
+    entered, pruned = threading.Event(), threading.Event()
+
+    def probe(receipt, stop):
+        entered.set()
+        assert stop.wait(10)
+
+    def prune():
+        pruned.set()
+        return 0
+
+    def run(job):
+        return dict(outcome="published", revision=1, bundle_id="one")
+
+    with GitSync(tmp_path, run, lambda: None, identity='same') as service:
+        service.start_maintenance(probe, prune, keep_versions=3)
+        first = service.request_sync()
+        assert entered.wait(5)
+        assert pruned.wait(5)
+        second = service.request_sync()
+        assert second["job_id"] != first["job_id"]
+        assert _finished(service, second["job_id"])["state"] == "succeeded"
+
+
+def test_post_sync_probe_retries_temporary_contention(tmp_path, monkeypatch):
+    from naiyue_rag.serving import git_maintenance
+    from naiyue_rag.serving.control import RetrievalError
+
+    monkeypatch.setattr(git_maintenance, 'POLL_SECONDS', .1)
+    monkeypatch.setattr(git_maintenance, 'RETRY_SECONDS', .1)
+    done = threading.Event()
+    attempts = []
+
+    def probe(marker, stop):
+        attempts.append(marker)
+        if len(attempts) == 1:
+            raise RetrievalError('retrieval_overloaded')
+        done.set()
+        return 'warmed'
+
+    def run(job):
+        return dict(outcome="unchanged", revision=1, bundle_id="one")
+
+    with GitSync(tmp_path, run, lambda: None, identity='same') as service:
+        service.start_maintenance(probe, lambda: 0, keep_versions=3)
+        receipt = service.request_sync()
+        assert done.wait(3)
+        assert [marker["job_id"] for marker in attempts] == [receipt["job_id"]] * 2
+
+
+def _observe_in_another_host(directory, ready, stop, markers):
+    from naiyue_rag.serving import git_maintenance
+
+    git_maintenance.POLL_SECONDS = .1
+    with GitSync(directory, lambda job: None, lambda: None, identity="shared") as host:
+        host.start_maintenance(lambda marker, _: markers.put(marker), lambda: 0, keep_versions=3)
+        ready.set()
+        assert stop.wait(15)
+
+
+def test_idle_process_observes_other_hosts_sync_without_a_request(tmp_path):
+    ctx = multiprocessing.get_context("spawn")
+    ready, stop, markers = ctx.Event(), ctx.Event(), ctx.Queue()
+    observer = ctx.Process(target=_observe_in_another_host, args=(tmp_path, ready, stop, markers))
+    observer.start()
+    try:
+        def publish(job):
+            return dict(outcome="published", revision=9, bundle_id="nine")
+
+        with GitSync(tmp_path, publish, lambda: None, identity="shared") as host:
+            assert ready.wait(10)
+            receipt = host.request_sync()
+            assert markers.get(timeout=5) == dict(job_id=receipt["job_id"], revision=9, bundle_id="nine")
+    finally:
+        stop.set()
+        observer.join(10)
+        if observer.is_alive():
+            observer.kill()
+            observer.join(5)
+    assert observer.exitcode == 0

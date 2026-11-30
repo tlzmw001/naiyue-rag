@@ -17,9 +17,8 @@ class GitIngestion:
         self.manager = manager
         self.ingest = ingest
         self.git = GitSource(settings.git_sync, settings.git_sync.git_timeout_seconds, settings.storage)
-        source_fields = settings.git_sync.to_dict()
-        source_fields.pop("interval_days")
-        source_fields.pop("git_timeout_seconds")
+        source_fields = {name: getattr(settings.git_sync, name)
+                         for name in ("repository_path", "remote", "branch", "source_directory")}
         self.source = digest(source_fields)
         encoding = registry.encoding_settings()
         self.build = digest({
@@ -103,18 +102,21 @@ class GitIngestion:
 
 
 @asynccontextmanager
-async def open_git_sync(settings, manager, registry, ingest):
+async def open_git_sync(settings, manager, registry, ingest, *, after_sync=None):
     if settings.git_sync is None:
         yield None
         return
     def open_service():
         run = GitIngestion(settings, manager, registry, ingest)
         days = settings.git_sync.interval_days
+        keep = settings.git_sync.keep_versions
         sync = GitSync(manager.catalog.path.parent, run, manager.catalog.read, interval_days=days,
-                       identity=digest([run.source, run.build, days]),
+                       identity=digest([run.source, run.build, days, keep]),
                        shutdown_timeout_seconds=settings.service.shutdown_timeout_seconds)
         sync.__enter__()
         try:
+            from ..storage.version_retention import prune_versions
+            sync.start_maintenance(after_sync, lambda: prune_versions(manager.catalog, keep), keep_versions=keep)
             sync.start_timer()
         except BaseException:
             sync.close()

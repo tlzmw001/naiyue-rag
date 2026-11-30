@@ -170,8 +170,22 @@ class IndexCatalog:
         except StorageError as error:
             raise StorageError('catalog_limit_exceeded' if error.code=='bundle_limit_exceeded' else error.code) from None
         existing=self.lookup(conn,version.version_id)
-        if existing is None:conn.execute('INSERT INTO versions VALUES (?,?)',(version.version_id,raw))
-        elif existing!=version:raise StorageError('catalog_integrity_failed')
+        if existing is not None and existing!=version:raise StorageError('catalog_integrity_failed')
+        if existing is None:
+            # Provision the reader guard at publication so regular read-only
+            # consumers of this new version do not need to create any files.
+            from .version_lock import storage_lock
+            with storage_lock(self,"build"), storage_lock(self,version.version_id):
+                pass
+        # v1 recorded the previous active revision even when content was reactivated.
+        # Preserve that known ordering when a legacy catalog first changes hands.
+        conn.execute('UPDATE versions SET rowid=(SELECT revision FROM active) '
+                     'WHERE version_id=(SELECT version_id FROM active) AND rowid!=(SELECT revision FROM active)')
+        if existing is None:
+            conn.execute('INSERT INTO versions(rowid,version_id,descriptor_json) VALUES (?,?,?)',
+                         (revision,version.version_id,raw))
+        else:
+            conn.execute('UPDATE versions SET rowid=? WHERE version_id=?',(revision,version.version_id))
         conn.execute('INSERT INTO active VALUES (1,?,?) ON CONFLICT(singleton) DO UPDATE '
             'SET version_id=excluded.version_id,revision=excluded.revision',(version.version_id,revision))
 

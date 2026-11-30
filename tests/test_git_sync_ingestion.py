@@ -373,3 +373,7 @@ def test_git_command_budget_is_independent_of_http(runtime_job):
     assert ingestion.git.timeout == 3
     different_budget = replace(settings, git_sync=replace(settings.git_sync, git_timeout_seconds=17))
     assert ingestion.source == GitIngestion(different_budget, None, load_model_registry(settings), None).source
+    from naiyue_rag.core.encoding_settings import digest
+    assert ingestion.source == digest(dict(repository_path=".", remote="origin", branch="main", source_directory="."))
+    policy = replace(settings, git_sync=replace(settings.git_sync, keep_versions=1, warmup_query="test"))
+    assert ingestion.source == GitIngestion(policy, None, load_model_registry(settings), None).source

@@ -11,7 +11,7 @@ from .bm25_store import BM25Store,BM25IndexReceipt
 from .version_types import IndexVersion,ActiveVersion,ActivationReceipt,MAX_REVISION
 from .index_catalog import IndexCatalog
 from .document_views import _valid_document_id,project_list,project_detail
-from .query_cache import cached_query_resource,read_query_active
+from .query_cache import cached_query_resource,lease_query_active
 
 
 class DocumentManager:
@@ -81,19 +81,22 @@ class DocumentManager:
         return receipt
 
     def open_active(self):
-        active=self.catalog.read()
-        if active is None:return None
-        version=active.version
-        chroma=ChromaSettings(version.chroma_collection_name,self.chroma_settings.batch_size)
-        bm25=BM25Settings(version.bm25_k1,version.bm25_b)
-        actual=self._audit(version.bundle_id,chroma,bm25)
-        if actual!=version:raise StorageError('catalog_identity_mismatch')
-        return active
+        with lease_query_active(self) as active:
+            if active is None:return None
+            version=active.version
+            chroma=ChromaSettings(version.chroma_collection_name,self.chroma_settings.batch_size)
+            bm25=BM25Settings(version.bm25_k1,version.bm25_b)
+            actual=self._audit(version.bundle_id,chroma,bm25)
+            if actual!=version:raise StorageError('catalog_identity_mismatch')
+            return active
 
     def _document_bundle(self,expected_revision):
         if expected_revision is not None and (type(expected_revision) is not int or not 0<=expected_revision<=MAX_REVISION):
             raise StorageError('document_invalid_request')
-        active=read_query_active(self)
+        with lease_query_active(self) as active:
+            return self._load_document_bundle(active,expected_revision)
+
+    def _load_document_bundle(self,active,expected_revision):
         revision=0 if active is None else active.revision
         if expected_revision is not None and expected_revision!=revision:raise StorageError('catalog_revision_conflict')
         if active is None:return None,None

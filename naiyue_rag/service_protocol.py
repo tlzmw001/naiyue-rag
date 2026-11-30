@@ -17,7 +17,8 @@ def configuration_identity(settings,registry=None):
     for key in ('mcp', 'agent', 'monitoring', 'warmup'):
         management_settings.pop(key, None)
     if 'git_sync' in management_settings:
-        management_settings['git_sync'].pop('git_timeout_seconds', None)
+        for key in ('git_timeout_seconds', 'keep_versions', 'warmup_query'):
+            management_settings['git_sync'].pop(key, None)
     wire=json.dumps({'settings':management_settings,'models_identity':registry.identity,
         'execution_contract':'shared-retrieval-v1'},sort_keys=True,ensure_ascii=False,separators=(',',':'),allow_nan=False)
     return hashlib.sha256(wire.encode('utf-8')).hexdigest()

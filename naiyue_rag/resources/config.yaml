@@ -14,6 +14,8 @@ mcp:
 #   source_directory: knowledge
 #   interval_days: 0
 #   git_timeout_seconds: 180
+#   keep_versions: 3
+#   warmup_query: "知识库检索预热"
 agent:
   model_calls: 8
   tool_calls: 12

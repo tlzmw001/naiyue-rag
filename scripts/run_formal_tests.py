@@ -19,6 +19,8 @@ test_shared_retrieval_native.py
 test_version_resource_safety.py
 test_serving_control.py
 test_startup_warmup.py
+test_post_sync_warmup.py
+test_version_retention.py
 test_query_resource_reuse.py
 test_query_resource_cache_native.py
 test_application_settings.py

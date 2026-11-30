@@ -473,3 +473,41 @@ with patch.object(mcp, "load_application_settings", return_value=settings), \
         capture_output=True, text=True, timeout=30,
     )
     assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_mcp_caller_timeout_covers_admission():
+    from naiyue_rag.agent.runtime import KnowledgeAgentService
+
+    agent = Agent()
+    agent._timeout = 10
+    agent._max_input = 1024
+    agent._mcp_timeout = KnowledgeAgentService._mcp_timeout.__get__(agent)
+    agent.submit = Mock(wraps=agent.submit)
+
+    async def blocked(*args):
+        await asyncio.Event().wait()
+
+    agent.admit_mcp = blocked
+
+    @asynccontextmanager
+    async def open_host():
+        yield agent, "disabled"
+
+    app = create_mcp_app(open_host, token=TOKEN, max_request_bytes=65536)
+    headers = {"Authorization": "Bearer " + TOKEN, "Accept": "application/json,text/event-stream"}
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "investigate_knowledge",
+        "arguments": {"question": "TC-05", "timeout_seconds": 0.1},
+    }}
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        response = client.post("/mcp", json=request, headers=headers)
+        assert "agent_timeout" in response.text
+        agent.submit.assert_not_called()
+
+        async def ready(*args):
+            return False
+
+        agent.admit_mcp = ready
+        request["params"]["arguments"]["timeout_seconds"] = 2.5
+        assert "fixture-task" in client.post("/mcp", json=request, headers=headers).text
+        assert 0 < agent.inputs["timeout_seconds"] < 2.5

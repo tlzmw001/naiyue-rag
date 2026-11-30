@@ -1,5 +1,5 @@
 """Configuration for an optional Git-managed Markdown source."""
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 from datetime import timedelta
 import math
 from pathlib import PurePosixPath, PureWindowsPath
@@ -16,11 +16,18 @@ class GitSyncSettings:
     source_directory: str
     interval_days: int = 0
     git_timeout_seconds: float = 180
+    keep_versions: int = 3
+    warmup_query: str = "知识库检索预热"
 
     def __post_init__(self):
         seconds = self.git_timeout_seconds
         if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
             raise ValueError("sync_invalid_git_timeout")
+        if type(self.keep_versions) is not int or self.keep_versions < 1:
+            raise ValueError("sync_invalid_keep_versions")
+        if type(self.warmup_query) is not str or not self.warmup_query.strip():
+            raise ValueError("sync_invalid_warmup_query")
+        self.warmup_query.encode("utf-8")
 
     @classmethod
     def from_dict(cls, raw, base):
@@ -44,8 +51,7 @@ class GitSyncSettings:
         if type(days) is not int or days < 0:
             raise ValueError()
         timedelta(days=days)
-        return cls(resolve_application_path(settings.repository_path, base), settings.remote,
-                   branch, raw_path, days, settings.git_timeout_seconds)
+        return replace(settings, repository_path=resolve_application_path(settings.repository_path, base))
 
     def to_dict(self):
         return asdict(self)

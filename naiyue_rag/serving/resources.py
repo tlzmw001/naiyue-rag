@@ -48,8 +48,9 @@ class VersionResources:
         cache.version = active
         cache.identities = {version.bundle_id, *(str(root) for root in roots)}
         entry = _Entry(active, cache, roots)
-        before = cache._stamp(roots)
         try:
+            cache.hold_version(manager, active)
+            before = cache._stamp(roots)
             with bind_query_resources(cache, manager, active):
                 checkpoint()
                 manager._document_bundle(active.revision)
@@ -81,16 +82,32 @@ class VersionResources:
                     and entry.cache._stamp(entry.roots) == entry.cache.stamp)
 
     @contextmanager
-    def lease(self, manager, *, pin_empty=False, expected_active=None):
+    def _acquire(self, manager, check_ready):
+        if check_ready is None:
+            with self._lock:
+                yield
+            return
+        while not self._lock.acquire(timeout=0.05):
+            checkpoint()
+            check_ready(manager.catalog.read())
+        try:
+            yield
+        finally:
+            self._lock.release()
+
+    @contextmanager
+    def lease(self, manager, *, pin_empty=False, expected_active=None, check_ready=None):
         checkpoint()
         if pin_empty:
             with bind_query_resources(None, manager, None):
                 yield
             return
-        with self._lock:
+        with self._acquire(manager, check_ready):
             if self._closed:
                 raise RetrievalError('retrieval_closed')
             active = manager.catalog.read()
+            if check_ready is not None:
+                check_ready(active)
             if expected_active is not None and active != expected_active:
                 raise RetrievalError("retrieval_resources_changed")
             self._current = active

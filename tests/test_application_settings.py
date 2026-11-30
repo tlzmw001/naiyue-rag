@@ -145,8 +145,37 @@ def test_git_sync_settings_round_trip(tmp_path, interval):
     path = write(tmp_path / "config.yaml", raw)
     settings = load(path)
     assert settings.git_sync.interval_days == (interval or 0)
+    assert settings.git_sync.keep_versions == 3 and settings.git_sync.warmup_query.strip()
     assert settings.git_sync.repository_path == str(tmp_path / "repo")
     assert load(write(path, settings.to_dict())).git_sync == settings.git_sync
+
+
+@pytest.mark.parametrize("option, invalid", [
+    ("keep_versions", True), ("keep_versions", 0), ("keep_versions", 1.5),
+    ("warmup_query", ""), ("warmup_query", "  "), ("warmup_query", 3),
+])
+def test_git_sync_maintenance_settings(tmp_path, option, invalid):
+    raw = configuration()
+    git = raw["git_sync"] = dict(repository_path="./repo", remote="origin", branch="main",
+                                 source_directory=".", keep_versions=1, warmup_query="查文档")
+    cfg = load(write(tmp_path / "config.yaml", raw))
+    assert (cfg.git_sync.keep_versions, cfg.git_sync.warmup_query) == (1, "查文档")
+    git[option] = invalid
+    with pytest.raises(SettingsError, match="invalid_application_settings"):
+        load(write(tmp_path / "config.yaml", raw))
+
+
+def test_post_sync_maintenance_keeps_management_and_evaluation_identity(tmp_path):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from naiyue_rag.service_protocol import configuration_identity
+
+    raw = configuration()
+    raw["git_sync"] = dict(repository_path="repo", remote="origin", branch="main", source_directory=".")
+    settings = load(write(tmp_path / "config.yaml", raw))
+    registry = SimpleNamespace(identity="registry")
+    changed = replace(settings, git_sync=replace(settings.git_sync, keep_versions=1, warmup_query="other"))
+    assert configuration_identity(settings, registry) == configuration_identity(changed, registry)
 
 
 @pytest.mark.parametrize("invalid", [True, -1, 1.5, 10**10])

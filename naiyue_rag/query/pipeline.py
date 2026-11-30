@@ -1,4 +1,5 @@
 """Prepare one query against one audited version; no retrieval or active mutation."""
+from contextlib import ExitStack
 import copy
 import logging
 from ..core.candidate_trace import observe_stage, stage_observer
@@ -13,6 +14,7 @@ from ..core.trace_context import TraceContext,validate_trace_report
 from ..encoding.query_encoder import QueryEncoder
 from ..storage import DocumentManager,ActiveVersion,ChromaSettings,BM25Settings
 from ..storage.bundle_store import _json_bytes
+from ..storage.query_cache import hold_query_version, query_version_scope
 from .query_processor import QueryProcessor
 from ..serving.control import checkpoint
 
@@ -105,6 +107,7 @@ class QueryPipeline:
 
     def prepare(self,query,*,scope_document_ids=None,exclude_document_ids=None,expected_revision=None):
         stage='request';context=None;active=None;report=None;trace=None
+        lease=ExitStack()
         try:
             checkpoint()
             try:context=TraceContext()
@@ -115,7 +118,10 @@ class QueryPipeline:
             if stage_observer.get() is not None:
                 observe_stage("query_normalized", data=dict(content=processed.query))
             self._record(context,stage,dict(status='validated'))
-            stage='resources';selected,base=self.manager._document_bundle(processed.expected_revision)
+            stage='resources'
+            scope = lease.enter_context(query_version_scope())
+            scope.enter_context(hold_query_version(self.manager))
+            selected,base=self.manager._document_bundle(processed.expected_revision)
             if selected is not None:
                 if type(selected) is not ActiveVersion:raise StorageError('catalog_identity_mismatch')
                 active=ActiveVersion.from_dict(selected.to_dict())
@@ -153,3 +159,4 @@ class QueryPipeline:
                 raise
             return result
         except Exception as error:self._fail(error,stage,context,active,report,trace)
+        finally:lease.close()

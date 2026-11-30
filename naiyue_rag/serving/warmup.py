@@ -15,6 +15,7 @@ from .control import RetrievalError
 # Both online entry points already route uvicorn error logs to the host journal.
 LOGGER = logging.getLogger("uvicorn.error.naiyue_warmup")
 LOGGER.setLevel(logging.INFO)
+online_request = ContextVar("retrieval_online_request", default=False)
 pin_empty = ContextVar("startup_empty_snapshot", default=False)
 
 
@@ -143,14 +144,27 @@ class StartupWarmup:
                 except OSError:
                     LOGGER.warning("retrieval_warmup_history_cleanup_failed role=%s", self.role)
 
-    def start(self, engine, *, observed_state=None, active=None):
+    def start(self, engine, *, observed_state=None, active=None, after_sync=False):
         with self.lock:
-            if self.stop.is_set() or self.state != (observed_state or "disabled"):
+            if self.stop.is_set() or (observed_state is not None and self.state != observed_state):
                 return
-            if observed_state and (active is None or active == self.active):
+            if after_sync:
+                if self.state == "warming":
+                    if self.active != active:
+                        self.publication_generation += 1
+                    return self.thread
+                if self.state == "ready" and active == self.active:
+                    return
+            elif self.state != (observed_state or "disabled") or (
+                observed_state and (active is None or active == self.active)
+            ):
                 return
+            # The slots outlive index revisions. Reopening an already ready slot
+            # could compete with a user request still finishing on the previous revision.
+            prepared_slots = self.slots_ready if self.state == "ready" else 0
             self.begin()
-            self.thread = threading.Thread(target=self._run, args=(engine,), daemon=True,
+            self.slots_ready = prepared_slots
+            self.thread = threading.Thread(target=self._run, args=(engine, prepared_slots), daemon=True,
                                            name=f"nyr-warmup-{self.role}")
             try:
                 self.thread.start()
@@ -159,12 +173,13 @@ class StartupWarmup:
                 self.state, self.cause = "failed", "retrieval_worker_failed"
                 self.ended = time.monotonic()
                 LOGGER.error("retrieval_warmup_start_failed role=%s", self.role)
+            return self.thread
 
-    def _run(self, engine):
+    def _run(self, engine, prepared_slots):
         from .control import RequestControl
 
         initial_round = True
-        slot_seconds = []
+        slot_seconds = [0.0] * prepared_slots
         busy_delay = 0.05
         control = RequestControl(math.inf)
         control.cancelled = self.stop
@@ -207,6 +222,11 @@ class StartupWarmup:
                         control.check()
                         stable = engine.prepared_index_is_current(active)
                     except StorageError as error:
+                        if error.code == "catalog_revision_conflict":
+                            # The active pointer advanced between reading it
+                            # and acquiring the version's retention lock.
+                            initial_round = False
+                            continue
                         if error.code != "catalog_busy":
                             raise
                         if busy_delay == 0.05:
@@ -220,16 +240,17 @@ class StartupWarmup:
                             raise
                         stable = False
                     if stable:
-                        break
+                        with self.lock:
+                            if self.stop.is_set():
+                                return
+                            if generation == self.publication_generation:
+                                self.state, self.stage, self.ended = "ready", None, time.monotonic()
+                                elapsed = self.ended - self.started
+                                break
                     initial_round = False
-            with self.lock:
-                if self.stop.is_set():
-                    return
-                self.state, self.stage, self.ended = "ready", None, time.monotonic()
-                elapsed = self.ended - self.started
             LOGGER.info("retrieval_warmup_ready role=%s revision=%s index_seconds=%s slot_seconds=%s elapsed_seconds=%s",
                         self.role, active.revision, index_seconds, slot_seconds, elapsed)
-            if initial_round:
+            if initial_round and not prepared_slots:
                 self._write_sample(active, index_seconds, slot_seconds, elapsed)
         except Exception as error:
             code = getattr(error, "code", None)

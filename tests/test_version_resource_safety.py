@@ -73,3 +73,100 @@ def test_failed_update_preserves_current_query_version(runtime_job, monkeypatch)
             with pytest.raises(IngestionJobError):service.ingest(expected_revision=1)
         result = service.query('feature_x')
         assert result['active'] == original['active'] and result['evidence'] == original['evidence']
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_native_cache_holds_version_until_disposed(runtime_job, shared):
+    from naiyue_rag.serving.resources import VersionResources
+    from naiyue_rag.storage.version_lock import storage_lock, VersionBusy
+
+    runtime, _, _ = runtime_job
+    runtime.ingest(expected_revision=0)
+    catalog = runtime.manager.catalog
+    uid = catalog.read().version.version_id
+    if shared:
+        resources = VersionResources()
+        with resources.lease(runtime.manager):
+            pass
+    else:
+        resources = runtime._resources
+        runtime.query("feature_x")
+    try:
+        with pytest.raises(VersionBusy), storage_lock(catalog, uid, exclusive=True, blocking=False):
+            pytest.fail("collection could remove a cached version")
+    finally:
+        resources.close() if shared else resources.clear()
+    with storage_lock(catalog, uid, exclusive=True, blocking=False):
+        pass
+
+
+def test_gc_cannot_interleave_with_candidate_build(runtime_job, monkeypatch):
+    from naiyue_rag.ingestion.pipeline import IngestionPipeline
+    from naiyue_rag.storage.version_lock import storage_lock, VersionBusy
+
+    runtime, _, _ = runtime_job
+    original = IngestionPipeline._build_candidate
+    observed = []
+
+    def checked_build(pipeline, *args, **kwargs):
+        with pytest.raises(VersionBusy), storage_lock(pipeline.manager.catalog, "build", exclusive=True, blocking=False):
+            pytest.fail("collection could remove candidate components")
+        observed.append(True)
+        return original(pipeline, *args, **kwargs)
+
+    monkeypatch.setattr(IngestionPipeline, "_build_candidate", checked_build)
+    runtime.ingest(expected_revision=0)
+    assert observed == [True]
+
+
+@pytest.mark.parametrize("operation", ["ingest", "remove"])
+def test_unavailable_writer_guard_keeps_ingestion_error_contract(runtime_job, monkeypatch, operation):
+    from naiyue_rag.core.errors import IngestionJobError, StorageError
+    from naiyue_rag.ingestion import pipeline
+
+    runtime, _, _ = runtime_job
+    runtime.ingest(expected_revision=0)
+
+    def unavailable(*args):
+        raise StorageError("catalog_path_invalid")
+
+    monkeypatch.setattr(pipeline, "storage_lock", unavailable)
+    with pytest.raises(IngestionJobError) as caught:
+        if operation == "ingest":
+            runtime.ingest(expected_revision=1)
+        else:
+            runtime.remove("doc-" + "0" * 64, expected_revision=1)
+    assert (caught.value.stage, caught.value.code) == ("select", "catalog_path_invalid")
+
+
+@pytest.mark.parametrize("entry", ["prepare", "hybrid", "pipeline"])
+def test_direct_retrieval_keeps_version_until_last_read(runtime_job, monkeypatch, entry):
+    from naiyue_rag.runtime import ApplicationRuntime
+    from naiyue_rag.storage.version_retention import prune_versions
+
+    runtime, _, settings = runtime_job
+    first = runtime.ingest(expected_revision=0)
+    pipeline = runtime._query_pipeline()
+
+    def publish_and_prune(original):
+        def wrapped(*args, **kwargs):
+            source = next(Path(settings.knowledge_base_root).glob("*.md"))
+            source.write_text(source.read_text() + "\nNew requirement\n")
+            with ApplicationRuntime(settings) as writer:
+                assert writer.ingest(expected_revision=1)["active"]["revision"] == 2
+                assert prune_versions(writer.manager.catalog, 1) == 1
+            return original(*args, **kwargs)
+        return wrapped
+
+    if entry in ("prepare", "hybrid"):
+        encoder = pipeline.search.pipeline.query_encoder
+        monkeypatch.setattr(encoder, "encode", publish_and_prune(encoder.encode))
+        if entry == "prepare":
+            assert pipeline.search.pipeline.prepare("feature_x").active.revision == 1
+        else:
+            assert pipeline.search.search("feature_x").prepared.active.revision == 1
+    else:
+        monkeypatch.setattr(pipeline.builder, "build", publish_and_prune(pipeline.builder.build))
+        assert pipeline.query("feature_x")["active"] == first["active"]
+
+    assert prune_versions(runtime.manager.catalog, 1) == 0

@@ -1,5 +1,7 @@
 # 交接记录
 
+2026-11-30　[Spec0082](specs/0082-post-sync-retrieval-and-retention.md) 接通 Git 成功同步后的真实检索及索引版本清理。临时 Git 仓库的两次发布均在没有用户查询时触发编码和重排；保留数设为 1 后，首版三类目录全部回收。公司 Linux 的实际模型与磁盘验收待跑。[配置与日志](shared-retrieval.md#git-同步后的后台维护)
+
 2026-11-29　[Spec0076](specs/0076-service-monitoring-dashboard.md) 已接通只读监控、历史 Trace 回放、在线请求采集和 Agent 预算配置。最终候选 wheel 从源码目录外安装后，Chrome 复核三个页面、375 像素宽、两个匿名会话及 TC-05 历史证据。公司 Linux 的同负载性能验收待跑。
 
 [Spec0072](specs/0072-git-knowledge-sync.md#12-git-同步关停与命令期限补充) 补上有界关停和独立 Git 命令超时。[Spec0078](specs/0078-skip-empty-encoding-fragments.md) 修复整批摄取因空白分片失败的问题。真实语料的六篇文档通过四组参数、两种布局的编码输入校验。开发机此前建索引失败的实验格需补跑。

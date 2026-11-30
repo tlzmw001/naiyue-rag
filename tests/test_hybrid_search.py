@@ -174,3 +174,18 @@ def test_trace_embedding_input_matches_query_sent_to_dense_encoder(job, native_q
     encoded = result.prepared.encoding.input
     assert encoded.embedding_text != encoded.retrieval_text
     assert observations["query_prepared"]["content"]["embedding_input"] == dense.calls[0][0][0]["embedding_text"]
+
+
+def test_query_validation_and_catalog_errors_keep_their_stage(job, monkeypatch):
+    pipeline, *_ = job
+
+    def busy():
+        raise StorageError("catalog_busy")
+
+    monkeypatch.setattr(pipeline.manager.catalog, "read", busy)
+    with pytest.raises(QueryJobError) as invalid:
+        searcher(pipeline).search("")
+    assert (invalid.value.stage, invalid.value.code) == ("request", "query_invalid_request")
+    with pytest.raises(QueryJobError) as unavailable:
+        searcher(pipeline).search(QUERY)
+    assert (unavailable.value.stage, unavailable.value.code) == ("resources", "catalog_busy")

@@ -16,6 +16,7 @@ from .dense_retriever import DenseRetriever
 from .sparse_retriever import SparseRetriever
 from .fusion import RRFFusion
 from ..serving.control import checkpoint
+from ..storage.query_cache import query_version_scope
 
 LOGGER=logging.getLogger(__name__)
 
@@ -67,6 +68,10 @@ class HybridSearch:
         except Exception:raise TraceError('query_trace_failed') from None
 
     def search(self,query,*,scope_document_ids=None,exclude_document_ids=None,expected_revision=None):
+        with query_version_scope():
+            return self._search(query, scope_document_ids, exclude_document_ids, expected_revision)
+
+    def _search(self, query, scope_document_ids, exclude_document_ids, expected_revision):
         stage='request';context=None;prepared=None;active=None;report=None;trace=None;preparation_error=None
         try:
             try:context=TraceContext()

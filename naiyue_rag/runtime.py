@@ -16,6 +16,7 @@ from .reranking.core import CoreReranker
 from .reranking.llm import LLMReranker
 from .response.builder import ResponseBuilder
 from .storage.query_cache import QueryResourceCache
+from .storage.version_lock import storage_lock
 
 LOGGER=logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ class ApplicationRuntime:
             return pipeline.run(expected_revision=expected_revision,force=force).to_dict()
 
     def ingest_git(self,*,expected_revision,manifest,previous_manifest,reuse_source,blob,observe,publish):
-        with self._operation():
+        with self._operation(), storage_lock(self.manager.catalog, "build"):
             self._resources.clear()
             cfg=self.settings;dense,sparse=self._encoding()
             pipeline=IngestionPipeline(cfg.storage,cfg.ingestion,BatchProcessor(dense.settings,dense,sparse),

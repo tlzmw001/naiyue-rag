@@ -22,6 +22,8 @@ from .knowledge_preparation import prepare_knowledge_base
 from .file_integrity import plan_ingestion,profiles_match
 from .document_relations import build_document_relations
 from .encoding_reuse import compose_encoding_snapshot
+from ..storage.version_lock import storage_lock
+from ..storage.query_cache import bind_query_resources
 from ..storage.document_views import _valid_document_id,project_detail
 
 LOGGER=logging.getLogger(__name__)
@@ -161,10 +163,17 @@ class IngestionPipeline:
         return activated,report,candidate,summary
 
     def run(self,*,expected_revision,force=False):
+        if type(force) is not bool or type(expected_revision) is not int or not 0<=expected_revision<=MAX_REVISION:
+            raise IngestionJobError('validate','ingestion_invalid_request')
+        try:
+            with storage_lock(self.manager.catalog, "build"):
+                return self._run(expected_revision=expected_revision, force=force)
+        except StorageError as error:
+            self._fail(error, 'select')
+
+    def _run(self,*,expected_revision,force):
         stage='validate'
         try:
-            if type(force) is not bool or type(expected_revision) is not int or not 0<=expected_revision<=MAX_REVISION:
-                raise IngestionJobError(stage,'ingestion_invalid_request')
             self._validate()
             stage='select';active,base=self.manager._document_bundle(expected_revision)
             stage='load';incoming=self.loader.load_all()
@@ -197,10 +206,20 @@ class IngestionPipeline:
             self._fail(error,'finalize',report=report,candidate=candidate,outcome=activated.status)
 
     def remove_document(self,document_id,*,expected_revision):
+        if not _valid_document_id(document_id) or type(expected_revision) is not int or not 0<=expected_revision<=MAX_REVISION:
+            raise IngestionJobError('validate','ingestion_invalid_request')
+        try:
+            if not self.manager.catalog.path.exists():
+                with bind_query_resources(None, self.manager, None):
+                    return self._remove_document(document_id, expected_revision=expected_revision)
+            with storage_lock(self.manager.catalog, "build"):
+                return self._remove_document(document_id, expected_revision=expected_revision)
+        except StorageError as error:
+            self._fail(error, 'select')
+
+    def _remove_document(self,document_id,*,expected_revision):
         stage='validate'
         try:
-            if not _valid_document_id(document_id) or type(expected_revision) is not int or not 0<=expected_revision<=MAX_REVISION:
-                raise IngestionJobError(stage,'ingestion_invalid_request')
             self._validate()
             stage='select';active,base=self.manager._document_bundle(expected_revision)
             stage='plan'

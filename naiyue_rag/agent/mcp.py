@@ -22,8 +22,9 @@ from ..core.application_settings import DEFAULT_MCP_HOST, MCPSettings, load_appl
 from ..core.errors import StorageError
 from ..storage.git_sync_store import SyncError
 from ..serving.control import RetrievalError
-from ..serving.warmup import pin_empty
+from ..serving.warmup import online_request, pin_empty
 from .host import open_knowledge_agent
+from .runtime import mcp_deadline
 
 LOGGER = logging.getLogger(__name__)
 TOKEN_ENV = "NAIYUE_RAG_MCP_TOKEN"
@@ -156,6 +157,7 @@ def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None, host
         timeout_seconds: float | None = None, request_id: UUID4 | None = None,
     ) -> CallToolResult:
         """查证共享知识库并返回带来源的答案。需要主动取消时，调用前自行生成 request_id。"""
+        received = asyncio.get_running_loop().time()
         agent, archive_status, active, sync, monitor = ctx.request_context.lifespan_context
         key = str(request_id or uuid4())
         attempt = monitor.start(key) if monitor else None
@@ -167,18 +169,34 @@ def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None, host
                 return _error(code)
             try:
                 admit = getattr(agent, "admit_mcp", None)
-                empty = await admit(question, attachment, timeout_seconds) if admit else False
+                budget = getattr(agent, "_mcp_timeout", None)
+                seconds = budget(question, attachment, timeout_seconds) if budget else None
+                deadline = received + seconds if seconds is not None else None
+                async with asyncio.timeout_at(deadline):
+                    empty = await admit(question, attachment, timeout_seconds) if admit else False
+                if deadline is not None:
+                    timeout_seconds = deadline - asyncio.get_running_loop().time()
+                    if timeout_seconds <= 0:
+                        raise TimeoutError
                 if key in active:
                     outcome, code = "rejected", "agent_request_in_use"
                     return _error(code)
                 pin = pin_empty.set(empty)
+                online = online_request.set(True)
+                task_budget = mcp_deadline.set(deadline)
                 try:
                     task = agent.submit(question, attachment=attachment, expected_revision=expected_revision,
                                         timeout_seconds=timeout_seconds, upstream_call_id=key)
                 finally:
+                    mcp_deadline.reset(task_budget)
+                    online_request.reset(online)
                     pin_empty.reset(pin)
+            except TimeoutError:
+                outcome, code = "timeout", "agent_timeout"
+                return _error(code)
             except RetrievalError as exc:
-                outcome, code = "rejected", exc.code
+                code = exc.code
+                outcome = "timeout" if code == "retrieval_timeout" else "rejected"
                 if exc.detail is None:
                     return _error(code)
                 return CallToolResult(content=[TextContent(type="text", text=exc.detail["message"])],
@@ -200,7 +218,9 @@ def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None, host
                 output.update(archive_status=result.get("archive_status", archive_status),
                               source_count=len(selected))
                 paths = {}
-                deadline = getattr(task, "deadline", None)
+                task_deadline = getattr(task, "deadline", None)
+                if task_deadline is not None:
+                    deadline = task_deadline if deadline is None else min(deadline, task_deadline)
                 if sync is not None and selected and (deadline is None or asyncio.get_running_loop().time() < deadline):
                     try:
                         async with asyncio.timeout_at(deadline):
@@ -226,6 +246,13 @@ def create_mcp_app(open_host, *, token, max_request_bytes, sync_token=None, host
                 return _error(code)
             except TimeoutError:
                 outcome, code = "timeout", "agent_timeout"
+                return _error(code)
+            except RetrievalError as exc:
+                code = exc.code
+                outcome = "timeout" if code == "retrieval_timeout" else "rejected"
+                if exc.detail is not None:
+                    return CallToolResult(content=[TextContent(type="text", text=exc.detail["message"])],
+                                          structured_content={"error": exc.detail}, is_error=True)
                 return _error(code)
             except Exception as exc:
                 candidate = getattr(exc, "code", None) or str(exc)

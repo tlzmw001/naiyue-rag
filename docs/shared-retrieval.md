@@ -100,5 +100,21 @@ python -m naiyue_rag.serving.benchmark --config /absolute/path/config.yaml --req
 首次查询包含冷加载，全部请求均在该批次提交，不把样本混为稳定线上p95。
 验收通过至少要求admitted=completed=10、errors为空、revision符合预期；耗时目标以真实材料结果再确定。
 
-未来Git同步：固定远端commit后准备候选材料，完成索引/校验才发布，失败继续服务旧版本。
-仓库、分支、凭据和周期由后续Git同步Spec定义。MCP/Agent入口持有同一服务实例，不在每次工具调用时新建。
+## Git 同步后的后台维护
+
+Git 同步固定远端提交，完成索引校验后发布新版本。来源、分支和周期的配置见 [Git 同步 Spec](specs/0072-git-knowledge-sync.md)。
+
+在已有 `config.yaml` 的 `git_sync` 节可增加以下两项。旧配置使用相同的默认值。
+
+```yaml
+git_sync:
+  # 在已有的 repository_path、remote、branch、source_directory 下面加入
+  keep_versions: 3
+  warmup_query: "知识库检索预热"
+```
+
+手动和定时 Git 同步成功后，每个开启 `warmup.enabled` 的常驻检索或 MCP 进程会在本进程做一次真实检索。已有活动版本且内容未改变时也会执行。空索引跳过推理。可以把预热词改成团队常用的简短查询，调用会使用实际配置的 Embedding 和重排后端，并产生相应的推理用量。日志 `git_sync_probe_finished` 的 `outcome=warmed` 表示该次检索已结束。模型调用失败见 `git_sync_probe_failed`，下次同步或宿主重启时再试。
+
+`keep_versions` 取大于等于 1 的整数，包含当前活动版本。超额版本仍有读者时，后台等待释放后再清理。日志 `git_sync_prune_deferred` 表示仍有工作待重试，`git_sync_pruned` 表示本轮完成。清理回收旧版本独占的文档包、Chroma 和 BM25 文件。Git 原文、Trace 和离线评测资料有各自的存储范围。
+
+从 0.3.2 升级时，先结束所有共用这个索引目录的旧服务和旧评测进程，再启动新版。首次成功同步即应用保留数量，已有 Git 基线可直接复用。需要长期复跑的旧版本应放在独立的评测副本。

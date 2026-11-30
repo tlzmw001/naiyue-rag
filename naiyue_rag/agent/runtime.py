@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from importlib.resources import files
 import json
@@ -24,9 +25,8 @@ from .sources import validate_answer_protocol as validate_answer_protocol
 from .trace_observation import model_request, observed_tool, _failure_state
 from ..trace.writer import payload
 
-
 LOGGER = logging.getLogger(__name__)
-
+mcp_deadline = ContextVar("mcp_deadline", default=None)
 
 @dataclass
 class TaskContext:
@@ -331,11 +331,15 @@ class KnowledgeAgentService:
             "agent_inflight": len(self._tasks),
             "waiting_for_permit": self._access.waiting_for_permit,
         }
+    def _mcp_timeout(self, question, attachment, timeout_seconds):
+        return min(self._timeout, validate_submission_input(
+            question, attachment, timeout_seconds, max_input=self._max_input, default_timeout=self._timeout
+        ))
+
     async def admit_mcp(self, question, attachment, timeout_seconds):
         if self._closed:
             raise RuntimeError("agent_closed")
-        validate_submission_input(question, attachment, timeout_seconds,
-                                  max_input=self._max_input, default_timeout=self._timeout)
+        self._mcp_timeout(question, attachment, timeout_seconds)
         service = getattr(self._access, "service", None)
         return await service.require_ready() if service is not None else False
     def submit(
@@ -368,6 +372,8 @@ class KnowledgeAgentService:
             if upstream is not None and (type(upstream) is not str or len(upstream) > 256):
                 raise ValueError("agent_invalid_correlation")
         deadline = asyncio.get_running_loop().time() + min(seconds, self._timeout)
+        if (admission_deadline := mcp_deadline.get()) is not None:
+            deadline = min(deadline, admission_deadline)
         uid = uuid.uuid4().hex
         recorder = self._trace_writer.start(
             uid, question, attachment, upstream_run_id=upstream_run_id, upstream_call_id=upstream_call_id,
